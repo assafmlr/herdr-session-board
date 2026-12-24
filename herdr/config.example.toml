@@ -1,0 +1,11 @@
+onboarding = false
+
+[ui]
+agent_panel_sort = "spaces"
+
+[ui.sidebar.agents]
+rows = [
+  ["state_icon", "tab"],
+  [{ token = "state_text", dim = true }],
+]
+

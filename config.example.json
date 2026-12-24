@@ -1,0 +1,50 @@
+{
+  "herdr_bin": "herdr",
+  "manager": {
+    "pane": "w1:p1",
+    "name": "session-manager",
+    "workspace": "w1",
+    "workspace_prefix": "🎛"
+  },
+  "trusted_remotes": ["^(https://github\\.com/|git@github\\.com:)your-org/"],
+  "auto_trust": false,
+  "ui": {
+    "port": 7878,
+    "title": "Session Manager",
+    "manager_label": "the manager",
+    "default_cwd": "~/code"
+  },
+  "jira": {
+    "site": "https://your-site.atlassian.net",
+    "cloud_id": "00000000-0000-0000-0000-000000000000",
+    "account_id": "000000000000000000000000",
+    "sprint_field": "customfield_10020",
+    "jql": "assignee = currentUser() AND (statusCategory != Done OR sprint in openSprints()) ORDER BY updated DESC",
+    "ticket_prefixes": ["PROJ"]
+  },
+  "oncall": {
+    "file": "~/.config/session-manager/oncall.json",
+    "url": "https://your-org.pagerduty.com",
+    "pagerduty_user_id": "PXXXXXX"
+  },
+  "auto_compact": {
+    "every_hours": 5
+  },
+  "launchd": {
+    "python": "",
+    "labels": {
+      "ui": "local.session-manager.ui",
+      "auto_compact": "local.session-manager.auto-compact",
+      "snapshot": "local.session-manager.snapshot"
+    }
+  },
+  "snapshot": {
+    "dest": "~/.config/session-manager/data",
+    "session_log": true,
+    "schedule": { "hour": 16, "minute": 0, "weekdays": [] },
+    "mirror": [
+      { "from": "~/.config/herdr/config.toml", "to": "herdr-config.toml" },
+      { "from": "~/Library/LaunchAgents", "to": "launchd", "include": ["local.session-manager.*.plist"] }
+    ]
+  }
+}

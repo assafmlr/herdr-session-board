@@ -1,0 +1,6 @@
+.DS_Store
+__pycache__/
+*.pyc
+.snapshot-errors.log
+# personal settings and data live outside the repo (~/.config/session-manager/); never commit them here
+config.json

@@ -42,6 +42,11 @@ Options: `--jobs ui,auto-compact,snapshot` to install only some jobs, `--no-load
 
 Then, in a Claude session inside Herdr, say "orchestrate my sessions".
 
+**Guided setup:** or start Claude Code in the checkout and say "set up the board". The repo's
+`herdr-board-setup` skill (`.claude/skills/`) checks the requirements, asks for each setting, walks you through
+the GitHub (`gh auth login`) and Jira (`acli jira auth login --web`) logins you choose, writes the config and runs
+`install.py`. It never asks for or stores a token: `gh` and `acli` keep the logins.
+
 ## Configuration
 
 One JSON file, outside the repo: `~/.config/session-manager/config.json`, or the path in `$SESSION_MANAGER_CONFIG`.

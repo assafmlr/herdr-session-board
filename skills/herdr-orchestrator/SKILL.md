@@ -11,14 +11,14 @@ This session becomes the control tower for every Claude session in the user's He
 
 **REQUIRED BACKGROUND:** the `herdr` skill (CLI semantics, agent states, safety rules). For fan-out work with brief/result files, the `herdr-parallel` skill.
 
-`O=~/.claude/skills/herdr-orchestrator/scripts/orch.py` — always run as `python3 "$O" …`.
+`O=<this skill's base directory>/scripts/orch.py`, as an absolute path — always run as `python3 "$O" …`. Claude Code shows the base directory when it loads this skill: a folder under `~/.claude/plugins/` for the plugin, `~/.claude/skills/herdr-orchestrator` for a manual install.
 
 ## Start
 
 1. `test "$HERDR_ENV" = 1` must pass. If not, say you're not inside Herdr and stop.
 2. `python3 "$O" overview` and give the user a short board (see **Reporting**).
 3. Start the watcher with the **Monitor** tool so changes arrive as notifications:
-   - command: `python3 ~/.claude/skills/herdr-orchestrator/scripts/orch.py watch --interval 15 --long-min 20`
+   - command: `python3 <absolute path of $O> watch --interval 15 --long-min 20`
    - description: `herdr claude sessions`
    - timeout_ms: the maximum. When it expires, re-arm it with the same command unless the user said to stop.
 
@@ -51,7 +51,7 @@ Targets are pane ids (`w1:p1`, shown in `overview`) or agent names.
 
 The user also has a local web page for managing sessions: `http://127.0.0.1:7878/`.
 
-- **Code:** `~/.claude/skills/herdr-orchestrator/ui/`. `server.py` is a Python stdlib server that wraps the herdr CLI and `orch.py`; `index.html` is vanilla JS.
+- **Code:** the `ui/` folder next to this file. The running page uses the copy `install.py` made: `~/.local/share/herdr-session-board/skills/herdr-orchestrator/ui/` for the plugin, the git checkout itself otherwise (the launchd plist shows which). `server.py` is a Python stdlib server that wraps the herdr CLI and `orch.py`; `index.html` is vanilla JS.
 - **Settings** come from `~/.config/session-manager/config.json` (or `$SESSION_MANAGER_CONFIG`); `python3 scripts/smconfig.py [key ...]` prints them. Keys are listed in the repo's `config.example.json` and README.
 - **Runs as** the launchd job named by `launchd.labels.ui` in the config (RunAtLoad + KeepAlive; log `~/Library/Logs/<label>.log`). After changing `server.py`, restart it with `launchctl kickstart -k gui/$(id -u)/<label>`. `index.html` is re-read on every request, so page changes need only a browser reload. Options: `--port`, `--manager-pane`, `--new-token`.
 - **What the page does** (views, Jira/GitHub integration, terminals, security model): see the "Web page" section of the repo's `README.md`. Read it before changing the UI.

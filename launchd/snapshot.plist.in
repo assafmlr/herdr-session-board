@@ -7,7 +7,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string>
-    <string>__REPO__/bin/snapshot.sh</string>
+    <string>__REPO__/tools/snapshot.sh</string>
   </array>
   <key>StartCalendarInterval</key>
 __CALENDAR__

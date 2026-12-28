@@ -15,7 +15,9 @@ DEFAULTS = {
     "auto_trust": False,
     "ui": {"port": 7878, "title": "Session Manager", "manager_label": "", "default_cwd": "~"},
     "jira": {
+        "auth": "acli",  # "acli" (its OAuth login) or "api_token" (a Jira API token in the Keychain)
         "site": "",
+        "email": "",
         "cloud_id": "",
         "account_id": "",
         "sprint_field": "customfield_10020",

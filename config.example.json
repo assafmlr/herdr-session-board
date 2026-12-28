@@ -15,7 +15,9 @@
     "default_cwd": "~/code"
   },
   "jira": {
+    "auth": "acli",
     "site": "https://your-site.atlassian.net",
+    "email": "",
     "cloud_id": "00000000-0000-0000-0000-000000000000",
     "account_id": "000000000000000000000000",
     "sprint_field": "customfield_10020",

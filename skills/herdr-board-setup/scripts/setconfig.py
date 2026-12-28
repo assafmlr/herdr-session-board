@@ -7,15 +7,15 @@
 Path: $SESSION_MANAGER_CONFIG, else ~/.config/session-manager/config.json. A missing file starts
 empty (missing keys use smconfig.DEFAULTS), not as a copy of config.example.json, so placeholders
 never end up in a real config. Refuses any key that looks like a credential: the board never
-stores tokens; gh, acli and the Keychain keep them.
+stores tokens; gh, acli and the Keychain keep them. (`jira.auth: "api_token"` is a mode, not a token.)
 """
 import json
 import os
 import re
 import sys
 
-REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), *[".."] * 4))
-sys.path.insert(0, os.path.join(REPO, "orchestrator", "scripts"))
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "herdr-orchestrator", "scripts"))
 import smconfig  # noqa: E402
 
 SECRET = re.compile(r"token|secret|password|passwd|api[_-]?key|private[_-]?key|credential", re.I)

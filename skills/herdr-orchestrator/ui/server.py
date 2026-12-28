@@ -1187,11 +1187,16 @@ def oncall():
 
 
 # ---------------------------------------------------------------- Jira: my open tickets (read-only)
-# acli keeps its OAuth token in the login Keychain; it lasts ~1h and any acli command refreshes it.
+# Two logins, picked by jira.auth in the config; both live in the login Keychain, never in the config:
+#   acli       acli's OAuth token; it lasts ~1h and any acli command refreshes it.
+#   api_token  a Jira API token the user made, stored as service JIRA_KEYCHAIN, account = jira.email.
+JIRA_KEYCHAIN = "herdr-session-board-jira"
+JIRA_AUTH = CONFIG["jira"]["auth"] or "acli"
+JIRA_EMAIL = CONFIG["jira"]["email"]
 JIRA_SITE = CONFIG["jira"]["site"].rstrip("/")
 JIRA_CLOUD = CONFIG["jira"]["cloud_id"]
 JIRA_ACCOUNT = CONFIG["jira"]["account_id"]
-JIRA_ON = bool(JIRA_SITE and JIRA_CLOUD and JIRA_ACCOUNT)
+JIRA_ON = bool(JIRA_SITE and (JIRA_EMAIL if JIRA_AUTH == "api_token" else JIRA_CLOUD and JIRA_ACCOUNT))
 # Default: everything open, plus what's already done in the active sprint (to see the whole sprint).
 JIRA_JQL = CONFIG["jira"]["jql"]
 JIRA_SPRINT_FIELD = CONFIG["jira"]["sprint_field"]
@@ -1211,7 +1216,7 @@ _jira = {"at": 0.0, "data": None}
 _jira_lock = threading.Lock()
 
 
-def jira_token():
+def jira_acli_token():
     r = run(["security", "find-generic-password", "-s", "acli", "-a", f"jira:{JIRA_CLOUD}:{JIRA_ACCOUNT}", "-w"])
     if r.returncode != 0:
         raise ApiError(502, "jira_auth", "No Jira login found: run `acli jira auth login` in a terminal.")
@@ -1226,38 +1231,69 @@ def jira_token():
 JIRA_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,14}-[0-9]{1,7}$")
 
 
-def jira_call(method, path, body=None):
-    """One Jira REST call; refreshes acli's token once on 401. Returns (status, json-or-None, error-text)."""
-    if not JIRA_ON:
-        raise ApiError(404, "jira_off", "Jira isn't set up: add jira.site, jira.cloud_id and jira.account_id to the config.")
+def jira_api_token():
+    r = run(["security", "find-generic-password", "-s", JIRA_KEYCHAIN, "-a", JIRA_EMAIL, "-w"])
+    if r.returncode != 0 or not r.stdout.strip():
+        raise ApiError(502, "jira_auth", f"No Jira API token in the Keychain for {JIRA_EMAIL}: see \"Jira login\" in the README.")
+    return r.stdout.strip()
+
+
+def jira_request(base, auth, method, path, body):
+    """One HTTP request to Jira. Returns (status, json-or-None, error-text)."""
     import urllib.request, urllib.error
-
-    def once(token):
-        req = urllib.request.Request(
-            f"https://api.atlassian.com/ex/jira/{JIRA_CLOUD}/rest/api/3{path}",
-            data=json.dumps(body).encode() if body is not None else None,
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/json", "Content-Type": "application/json"},
-            method=method)
+    req = urllib.request.Request(
+        f"{base}/rest/api/3{path}",
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": auth, "Accept": "application/json", "Content-Type": "application/json"},
+        method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            # Jira may answer a bad API token as an anonymous visitor (200, no tickets) and only say so here.
+            if "AUTHENTICATED_FAILED" in (resp.headers.get("X-Seraph-Loginreason") or ""):
+                return 401, None, ""
+            raw = resp.read()
+            return resp.status, (json.loads(raw) if raw else None), ""
+    except urllib.error.HTTPError as e:
+        if "AUTHENTICATED_FAILED" in (e.headers.get("X-Seraph-Loginreason") or ""):
+            return 401, None, ""
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                raw = resp.read()
-                return resp.status, (json.loads(raw) if raw else None), ""
-        except urllib.error.HTTPError as e:
-            try:
-                err = json.loads(e.read() or b"{}")
-                text = "; ".join(err.get("errorMessages", []) + [f"{k}: {v}" for k, v in (err.get("errors") or {}).items()])
-            except Exception:
-                text = ""
-            return e.code, None, text
-        except Exception as e:
-            raise ApiError(502, "jira", f"Can't reach Jira: {e}")
+            err = json.loads(e.read() or b"{}")
+            text = "; ".join(err.get("errorMessages", []) + [f"{k}: {v}" for k, v in (err.get("errors") or {}).items()])
+        except Exception:
+            text = ""
+        return e.code, None, text
+    except Exception as e:
+        raise ApiError(502, "jira", f"Can't reach Jira: {e}")
 
-    code, data, err = once(jira_token())
+
+def jira_call(method, path, body=None):
+    """One Jira REST call with the configured login. Returns (status, json-or-None, error-text)."""
+    if JIRA_AUTH not in ("acli", "api_token"):
+        raise ApiError(502, "jira_auth", f'Unknown jira.auth "{JIRA_AUTH}" in the config: use "acli" or "api_token".')
+    if not JIRA_ON:
+        need = "jira.site and jira.email" if JIRA_AUTH == "api_token" else "jira.site, jira.cloud_id and jira.account_id"
+        raise ApiError(404, "jira_off", f"Jira isn't set up: add {need} to the config.")
+    gateway = f"https://api.atlassian.com/ex/jira/{JIRA_CLOUD}"
+
+    if JIRA_AUTH == "api_token":
+        import base64
+        if not JIRA_SITE.startswith("https://"):
+            raise ApiError(502, "jira_auth", "jira.site must start with https:// to use an API token.")
+        auth = "Basic " + base64.b64encode(f"{JIRA_EMAIL}:{jira_api_token()}".encode()).decode()
+        code, data, err = jira_request(JIRA_SITE, auth, method, path, body)
+        if code == 401 and JIRA_CLOUD:  # tokens made with scopes only work through the gateway
+            code, data, err = jira_request(gateway, auth, method, path, body)
+        if code == 401:
+            raise ApiError(502, "jira_auth", "Jira rejected the API token (expired, revoked or wrong email): "
+                                             "store a new one, see \"Jira login\" in the README.")
+        return code, data, err
+
+    code, data, err = jira_request(gateway, f"Bearer {jira_acli_token()}", method, path, body)
     if code == 401:  # token expired: any acli command refreshes it
         run(["acli", "jira", "workitem", "search", "--jql", "assignee = currentUser()", "--count"], timeout=60)
-        code, data, err = once(jira_token())
+        code, data, err = jira_request(gateway, f"Bearer {jira_acli_token()}", method, path, body)
     if code == 401:
-        raise ApiError(502, "jira_auth", "Jira login expired: run `acli jira auth login` in a terminal.")
+        raise ApiError(502, "jira_auth", "Jira login expired: run `acli jira auth login --web` in a terminal.")
     return code, data, err
 
 

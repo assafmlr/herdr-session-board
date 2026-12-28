@@ -2,7 +2,7 @@
 """Markdown snapshot of every Claude session in Herdr: group, status, folder, branch, last summary."""
 import json, os, subprocess, sys, time
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "orchestrator", "scripts"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "skills", "herdr-orchestrator", "scripts"))
 from smconfig import CONFIG, expand  # noqa: E402
 
 HERDR = expand(CONFIG["herdr_bin"])

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "herdr-session-board",
+  "description": "The Herdr session board plugin for Claude Code.",
+  "owner": {
+    "name": "Assaf Miller",
+    "url": "https://github.com/assafmlr"
+  },
+  "plugins": [
+    {
+      "name": "herdr-session-board",
+      "description": "Orchestrator skill, local web board, auto-compact and snapshot for Claude Code sessions in Herdr (macOS).",
+      "version": "1.0.0",
+      "author": { "name": "Assaf Miller" },
+      "category": "productivity",
+      "source": "./",
+      "homepage": "https://github.com/assafmlr/herdr-session-board"
+    }
+  ]
+}

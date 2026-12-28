@@ -1,0 +1,13 @@
+{
+  "name": "herdr-session-board",
+  "version": "1.0.0",
+  "description": "A control tower for many Claude Code sessions in Herdr on macOS: an orchestrator skill that watches every session and opens new ones, a local web board with live terminals and optional GitHub, Jira and on-call views, auto-compact and a daily snapshot. Say \"set up the board\" after installing.",
+  "author": {
+    "name": "Assaf Miller",
+    "url": "https://github.com/assafmlr"
+  },
+  "homepage": "https://github.com/assafmlr/herdr-session-board",
+  "repository": "https://github.com/assafmlr/herdr-session-board",
+  "license": "MIT",
+  "keywords": ["herdr", "orchestrator", "sessions", "dashboard", "macos", "terminal"]
+}

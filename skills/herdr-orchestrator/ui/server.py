@@ -17,6 +17,7 @@ subprocess gets an argument list.
 """
 import argparse
 import hashlib
+import glob
 import hmac
 import html
 import json
@@ -29,8 +30,9 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "scripts")
@@ -316,6 +318,82 @@ def last_activity(ansi):
     return para[:240]
 
 
+# ---- sessions editing the same checkout (read from their transcripts; nothing is written)
+CLASH_HOURS = 2
+TRANSCRIPTS = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects")
+_edits = {}  # session id -> {"path", "pos", "roots": {checkout: last edit time}}
+SHELL_WRITE_RE = re.compile(r"\bsed -i|\.write_text\(|\bopen\([^)\n]*,\s*[\"'][wa]b?[\"']|\bgit apply\b")
+SHELL_CD_RE = re.compile(r"(?:^|[;&|\n]\s*)cd\s+([^\s;&|]+)")
+
+
+def git_top(path):
+    """The checkout (or worktree) a path is in, or None."""
+    d = os.path.abspath(path)
+    while d != os.path.dirname(d):
+        if os.path.exists(os.path.join(d, ".git")):
+            return d
+        d = os.path.dirname(d)
+    return None
+
+
+def edited_paths(entry):
+    """Paths one transcript entry wrote to: the edit tools' files, and the folder of shell commands that edit in place."""
+    content = (entry.get("message") or {}).get("content")
+    if entry.get("type") != "assistant" or not isinstance(content, list):
+        return []
+    out = []
+    for b in content:
+        if not isinstance(b, dict) or b.get("type") != "tool_use":
+            continue
+        inp = b.get("input") or {}
+        if b.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+            out.append(inp.get("file_path") or inp.get("notebook_path"))
+        elif b.get("name") == "Bash" and SHELL_WRITE_RE.search(str(inp.get("command"))):
+            cds = SHELL_CD_RE.findall(inp["command"])
+            out.append(os.path.join(entry.get("cwd") or "/", os.path.expanduser(cds[-1].strip("'\""))) if cds else entry.get("cwd"))
+    return [p for p in out if isinstance(p, str) and p]
+
+
+def edited_roots(sid, now):
+    """Checkouts this session edited in the last CLASH_HOURS. Reads only what was added to its transcript since last time."""
+    if not UUID_RE.match(sid):
+        return set()
+    e = _edits.get(sid)
+    if not e:
+        found = glob.glob(os.path.join(TRANSCRIPTS, "*", sid + ".jsonl"))
+        if not found:
+            return set()
+        e = _edits[sid] = {"path": found[0], "pos": max(0, os.path.getsize(found[0]) - 4_000_000), "roots": {}}
+    with open(e["path"], "rb") as f:
+        f.seek(e["pos"])
+        data = f.read()
+    end = data.rfind(b"\n") + 1  # leave a half-written last line for next time
+    e["pos"] += end
+    for line in data[:end].splitlines():
+        if b'"tool_use"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+            at = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+        except (ValueError, KeyError, AttributeError):
+            continue
+        if now - at < CLASH_HOURS * 3600:
+            for root in filter(None, map(git_top, edited_paths(entry))):
+                e["roots"][root] = max(at, e["roots"].get(root, 0))
+    return {r for r, at in e["roots"].items() if now - at < CLASH_HOURS * 3600}
+
+
+def mark_clashes(rows, now):
+    """row["clash"]: checkouts this session and another live one both edited lately."""
+    roots = {r["session_id"]: safe(edited_roots, r["session_id"], now, default=set()) for r in rows}
+    for r in rows:
+        r["clash"] = []
+        for root in sorted(roots[r["session_id"]]):
+            others = [o["name"] for o in rows if o is not r and root in roots[o["session_id"]]]
+            if others:
+                r["clash"].append({"folder": os.path.basename(root), "path": root, "with": others})
+
+
 def build_board():
     now = time.time()
     agents = [a for a in herdr_json("agent", "list")["agents"] if a.get("agent") == "claude"]
@@ -333,6 +411,8 @@ def build_board():
         assign_icons(rows, now)
     for r in rows:
         r["prs"] = open_prs_for(r)
+        r["repo"] = git_head(r["cwd"])[0]
+    mark_clashes(rows, now)
     order = {"blocked": 0, "idle": 1, "done": 1, "working": 2}
     rows.sort(key=lambda r: (order.get(r["status"], 3), -(r["for"] or 0), r["name"]))
     manager = next((r for r in rows if r["pane"] == CFG["manager_pane"]), None) or \
@@ -1000,7 +1080,23 @@ def git_head(cwd):
         return None, None
 
 
+MAIN_CI_DAYS = 14  # the main-branch CI card also covers repos where I merged a PR in the last N days
+REVIEWS_MAX = 20
+BOT_RE = re.compile(r"renovate|dependabot|\bbot\b|-bot$", re.I)
 MY_PRS_QUERY = """query {
+  viewer { login }
+  reviews: search(query: "is:pr is:open draft:false review-requested:@me -author:@me archived:false sort:updated-desc", type: ISSUE, first: 50) {
+    issueCount
+    nodes { ... on PullRequest {
+      number title url createdAt updatedAt headRefName baseRefName additions deletions
+      author { login } repository { nameWithOwner }
+      reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    } }
+  }
+  merged: search(query: "is:pr is:merged author:@me archived:false merged:>=%s sort:updated-desc", type: ISSUE, first: 100) {
+    nodes { ... on PullRequest { repository { nameWithOwner } } }
+  }
   search(query: "is:pr is:open author:@me archived:false", type: ISSUE, first: 100) {
     nodes { ... on PullRequest {
       number title url isDraft createdAt updatedAt headRefName baseRefName reviewDecision
@@ -1015,23 +1111,91 @@ MY_PRS_QUERY = """query {
     } }
   }
 }"""
-_my_prs = {"at": 0.0, "list": [], "running": False, "error": ""}
+_my_prs = {"at": 0.0, "list": [], "running": False, "error": "", "main_ci": [], "reviews": [], "reviews_total": 0}
+
+
+def ci_state(rollup):
+    st = ((rollup or {}).get("state") or "").upper()
+    return "fail" if st in ("FAILURE", "ERROR") else "pending" if st in ("PENDING", "EXPECTED") else "ok" if st == "SUCCESS" else None
+
+
+def main_ci_url(repo, branch, urls):
+    """The page listing a branch's CI runs, on whichever CI its checks point to (CircleCI, GitHub Actions, else its commits)."""
+    q = quote(branch, safe="")
+    if any(u.startswith("https://app.circleci.com/") for u in urls):
+        m = next(filter(None, (re.match(r"https://app\.circleci\.com/pipelines/([\w.-]+/[\w.-]+/[\w.-]+)", u) for u in urls)), None)
+        return f"https://app.circleci.com/pipelines/{m.group(1) if m else 'github/' + repo}?branch={q}"
+    if any(u.startswith(f"https://github.com/{repo}/actions/") for u in urls):
+        return f"https://github.com/{repo}/actions?query=branch%3A{q}"
+    return f"https://github.com/{repo}/commits/{quote(branch)}"
+
+
+def fetch_main_ci(repos):
+    """CI state of the default branch's latest commit in each repo (read-only)."""
+    repos = [r for r in repos if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", r)][:30]
+    if not repos:
+        return []
+    parts = []
+    for i, repo in enumerate(repos):
+        owner, name = repo.split("/")
+        parts.append(f'''r{i}: repository(owner: "{owner}", name: "{name}") {{ defaultBranchRef {{ name target {{ ... on Commit {{
+          statusCheckRollup {{ state contexts(first: 100) {{ nodes {{ __typename
+            ... on CheckRun {{ detailsUrl }} ... on StatusContext {{ targetUrl }} }} }} }} }} }} }} }}''')
+    r = run(["gh", "api", "graphql", "-f", "query=query { " + "\n".join(parts) + " }"], timeout=40)
+    try:  # one unreadable repo makes gh exit 1 but still print the others
+        data = json.loads(r.stdout).get("data") or {}
+    except ValueError:
+        raise RuntimeError((r.stderr or r.stdout).strip()[:200])
+    out = []
+    for i, repo in enumerate(repos):
+        ref = (data.get(f"r{i}") or {}).get("defaultBranchRef")
+        if not ref:
+            continue
+        roll = (ref.get("target") or {}).get("statusCheckRollup") or {}
+        if not ci_state(roll):
+            continue  # no CI on the latest commit: nothing to show or open
+        urls = [c.get("detailsUrl") or c.get("targetUrl") or "" for c in ((roll.get("contexts") or {}).get("nodes") or [])]
+        out.append({"repo": repo, "branch": ref["name"], "ci": ci_state(roll), "url": main_ci_url(repo, ref["name"], urls)})
+    return out
+
+
+def review_requests(data):
+    """Open PRs of others waiting for my review: those asking me by name, then people's, then bots', newest first."""
+    me = (data.get("viewer") or {}).get("login") or ""
+    found = data.get("reviews") or {}
+    out = []
+    for p in found.get("nodes") or []:
+        if not p.get("number"):
+            continue
+        asked = [n.get("requestedReviewer") or {} for n in ((p.get("reviewRequests") or {}).get("nodes") or [])]
+        out.append({"number": p["number"], "title": p.get("title", ""), "url": p.get("url", ""),
+                    "repo": (p.get("repository") or {}).get("nameWithOwner", ""), "author": (p.get("author") or {}).get("login", ""),
+                    "branch": p.get("headRefName", ""), "base": p.get("baseRefName", ""),
+                    "plus": p.get("additions") or 0, "minus": p.get("deletions") or 0,
+                    "created": p.get("createdAt", ""), "updated": p.get("updatedAt", ""),
+                    "ci": ci_state((((p.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}).get("statusCheckRollup")),
+                    "me": bool(me) and any(a.get("login") == me for a in asked),
+                    "teams": [a["name"] for a in asked if a.get("name")]})
+    out.sort(key=lambda p: (not p["me"], bool(BOT_RE.search(p["author"]))))  # stable: keeps newest first within each
+    return out[:REVIEWS_MAX], found.get("issueCount") or len(out)
 
 
 def fetch_my_prs():
     """All my open PRs on GitHub in one read-only GraphQL search."""
     try:
+        since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - MAIN_CI_DAYS * 86400))
         with _pr_sem:
-            r = run(["gh", "api", "graphql", "-f", f"query={MY_PRS_QUERY}"], timeout=40)
+            r = run(["gh", "api", "graphql", "-f", f"query={MY_PRS_QUERY % since}"], timeout=40)
         if r.returncode != 0:
             raise RuntimeError((r.stderr or r.stdout).strip()[:200])
-        nodes = (((json.loads(r.stdout).get("data") or {}).get("search") or {}).get("nodes")) or []
+        data = json.loads(r.stdout).get("data") or {}
+        nodes = (data.get("search") or {}).get("nodes") or []
+        merged = (data.get("merged") or {}).get("nodes") or []
         out = []
         for p in nodes:
             if not p.get("number"):
                 continue
             roll = ((((p.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}).get("statusCheckRollup") or {})
-            st = (roll.get("state") or "").upper()
             failed = []
             for c in ((roll.get("contexts") or {}).get("nodes") or []):
                 if c.get("__typename") == "StatusContext" and (c.get("state") or "").upper() in ("FAILURE", "ERROR"):
@@ -1041,7 +1205,7 @@ def fetch_my_prs():
             out.append({"number": p["number"], "url": p["url"], "title": p.get("title", ""),
                         "repo": (p.get("repository") or {}).get("nameWithOwner", ""), "branch": p.get("headRefName", ""),
                         "draft": bool(p.get("isDraft")), "review": p.get("reviewDecision") or "",
-                        "ci": "fail" if st in ("FAILURE", "ERROR") else "pending" if st in ("PENDING", "EXPECTED") else "ok" if st == "SUCCESS" else None,
+                        "ci": ci_state(roll),
                         "updated": p.get("updatedAt", ""), "created": p.get("createdAt", ""),
                         "failed": [f for f in failed if f["url"].startswith("https://")][:10],
                         "base": p.get("baseRefName", ""), "mergeable": p.get("mergeable") or "",
@@ -1051,6 +1215,15 @@ def fetch_my_prs():
                                       for n in ((p.get("reviewRequests") or {}).get("nodes") or [])]})
         with _pr_lock:
             _my_prs.update(at=time.time(), list=out, error="")
+            _my_prs["reviews"], _my_prs["reviews_total"] = review_requests(data)
+        repos = sorted({n for p in nodes + merged if (n := (p.get("repository") or {}).get("nameWithOwner"))}, key=str.lower)
+        try:
+            with _pr_sem:
+                main_ci = fetch_main_ci(repos)
+            with _pr_lock:
+                _my_prs["main_ci"] = main_ci
+        except Exception as e:  # keep the last known states; the PR list is still good
+            print(f"main-branch CI: {e}", file=sys.stderr)
     except Exception as e:
         with _pr_lock:
             _my_prs.update(at=time.time(), error=str(e))
@@ -1072,7 +1245,8 @@ def my_prs(force=False):
     with _pr_lock:
         if _my_prs["error"] and not _my_prs["list"]:
             raise ApiError(502, "github", f"GitHub search failed: {_my_prs['error']}")
-        return {"prs": list(_my_prs["list"]), "fetched_at": _my_prs["at"], "error": _my_prs["error"]}
+        return {"prs": list(_my_prs["list"]), "fetched_at": _my_prs["at"], "error": _my_prs["error"],
+                "main_ci": list(_my_prs["main_ci"]), "reviews": list(_my_prs["reviews"]), "reviews_total": _my_prs["reviews_total"]}
 
 
 def act_pr_ready(body):
@@ -1210,7 +1384,7 @@ def pick_sprint(sprints):
         if found:
             x = sorted(found, key=lambda x: x.get("startDate") or "9999")[0]
             return {"id": x.get("id"), "name": x.get("name", ""), "state": state,
-                    "start": x.get("startDate", ""), "end": x.get("endDate", "")}
+                    "start": x.get("startDate", ""), "end": x.get("endDate", ""), "board": x.get("boardId")}
     return None
 _jira = {"at": 0.0, "data": None}
 _jira_lock = threading.Lock()
@@ -1242,7 +1416,7 @@ def jira_request(base, auth, method, path, body):
     """One HTTP request to Jira. Returns (status, json-or-None, error-text)."""
     import urllib.request, urllib.error
     req = urllib.request.Request(
-        f"{base}/rest/api/3{path}",
+        f"{base}{path}" if path.startswith("/rest/") else f"{base}/rest/api/3{path}",
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": auth, "Accept": "application/json", "Content-Type": "application/json"},
         method=method)
@@ -1297,30 +1471,88 @@ def jira_call(method, path, body=None):
     return code, data, err
 
 
+JIRA_FIELDS = ["summary", "status", "priority", "issuetype", "updated", "parent", JIRA_SPRINT_FIELD]
+
+
+def jira_issue(i):
+    """The part of a Jira issue the page shows."""
+    f = i.get("fields", {})
+    st, par = f.get("status") or {}, f.get("parent") or {}
+    return {
+        "key": i.get("key"), "summary": f.get("summary") or "",
+        "type": (f.get("issuetype") or {}).get("name", ""),
+        "status": st.get("name", ""), "cat": (st.get("statusCategory") or {}).get("key", ""),
+        "priority": (f.get("priority") or {}).get("name", ""), "updated": f.get("updated", ""),
+        "parent": {"key": par.get("key"), "summary": (par.get("fields") or {}).get("summary", "")} if par else None,
+        "url": f"{JIRA_SITE}/browse/{i.get('key')}",
+        "sprint": pick_sprint(f.get(JIRA_SPRINT_FIELD)),
+    }
+
+
 def jira_mine(force=False):
     with _jira_lock:
         if not force and _jira["data"] and time.time() - _jira["at"] < 50:  # the page polls each minute
             return _jira["data"]
         code, body, err = jira_call("POST", "/search/jql", {
-            "jql": JIRA_JQL, "maxResults": 100,
-            "fields": ["summary", "status", "priority", "issuetype", "updated", "parent", JIRA_SPRINT_FIELD]})
+            "jql": JIRA_JQL, "maxResults": 100, "fields": JIRA_FIELDS})
         if code != 200 or body is None:
             raise ApiError(502, "jira", f"Jira answered {code}" + (f": {err}" if err else ""))
-        issues = []
-        for i in body.get("issues", []):
-            f = i.get("fields", {})
-            st, par = f.get("status") or {}, f.get("parent") or {}
-            issues.append({
-                "key": i.get("key"), "summary": f.get("summary") or "",
-                "type": (f.get("issuetype") or {}).get("name", ""),
-                "status": st.get("name", ""), "cat": (st.get("statusCategory") or {}).get("key", ""),
-                "priority": (f.get("priority") or {}).get("name", ""), "updated": f.get("updated", ""),
-                "parent": {"key": par.get("key"), "summary": (par.get("fields") or {}).get("summary", "")} if par else None,
-                "url": f"{JIRA_SITE}/browse/{i.get('key')}",
-                "sprint": pick_sprint(f.get(JIRA_SPRINT_FIELD)),
-            })
+        issues = [jira_issue(i) for i in body.get("issues", [])]
         _jira.update(at=time.time(), data={"issues": issues, "fetched_at": time.time(), "jql": JIRA_JQL})
         return _jira["data"]
+
+
+# ---- boards (Jira's agile API, read-only)
+UNASSIGNED_MAX = 30  # a board's backlog can hold hundreds: show its sprints' unassigned tickets, then the top of the backlog
+_jira_boards = {}  # board id -> (at, data)
+
+
+def jira_agile(path, **params):
+    from urllib.parse import urlencode
+    try:
+        code, data, err = jira_call("GET", f"/rest/agile/1.0/board{path}?{urlencode(params)}")
+    except ApiError as e:
+        if e.code == "jira_auth" and _jira["data"]:  # the same login just listed my tickets, so it's the permission
+            raise ApiError(502, "jira_scope", "This Jira login can't read boards: an API token without scopes can, "
+                                              "or one with the Jira Software board scopes.")
+        raise
+    if code != 200 or data is None:
+        raise ApiError(502, "jira", f"Jira answered {code}" + (f": {err}" if err else ""))
+    return data
+
+
+def jira_boards(q):
+    """Boards whose name contains q."""
+    data = jira_agile("", maxResults=30, name=(q or "").strip()[:100])
+    return {"boards": [{"id": b["id"], "name": b.get("name", ""), "type": b.get("type", ""),
+                        "project": (b.get("location") or {}).get("projectKey", "")} for b in data.get("values", [])]}
+
+
+def jira_board(raw):
+    """One board: which of my tickets are on it, and its open unassigned tickets."""
+    if not re.fullmatch(r"[0-9]{1,9}", raw or ""):
+        raise ApiError(400, "bad_board", "bad board id")
+    at, data = _jira_boards.get(raw, (0, None))
+    if data and time.time() - at < 50:
+        return data
+    info = jira_agile(f"/{raw}")
+    mine = jira_agile(f"/{raw}/issue", jql=JIRA_JQL, fields="summary", maxResults=100)
+    free = "assignee is EMPTY AND statusCategory != Done"
+    fields = ",".join(JIRA_FIELDS)
+    sprint = jira_agile(f"/{raw}/issue", jql=f"{free} AND (sprint in openSprints() OR sprint in futureSprints())",
+                        fields=fields, maxResults=UNASSIGNED_MAX)
+    rest = jira_agile(f"/{raw}/issue", jql=free, fields=fields, maxResults=UNASSIGNED_MAX)  # in the board's rank order
+    rank = {"active": 0, "future": 1}
+    out = {}
+    for i in sorted(map(jira_issue, sprint.get("issues", [])), key=lambda i: rank.get((i["sprint"] or {}).get("state"), 2)):
+        out[i["key"]] = i
+    for i in map(jira_issue, rest.get("issues", [])):
+        out.setdefault(i["key"], i)
+    data = {"id": info["id"], "name": info.get("name", ""), "project": (info.get("location") or {}).get("projectKey", ""),
+            "mine": [i["key"] for i in mine.get("issues", [])],
+            "unassigned": list(out.values())[:UNASSIGNED_MAX], "unassigned_total": rest.get("total", len(out))}
+    _jira_boards[raw] = (time.time(), data)
+    return data
 
 
 _jira_keys = {}  # key -> (at, info)
@@ -1381,13 +1613,44 @@ def act_jira_transition(body):
     return {"ok": True, "message": f"{key} moved to {allowed[tid]['to']}"}
 
 
+def jira_my_account():
+    if JIRA_ACCOUNT:
+        return JIRA_ACCOUNT
+    code, me, err = jira_call("GET", "/myself")
+    if code != 200 or not (me or {}).get("accountId"):
+        raise ApiError(502, "jira", f"Jira answered {code}" + (f": {err}" if err else ""))
+    return me["accountId"]
+
+
+def act_jira_assign(body):
+    """Assign an unassigned ticket of the watched board to me. Never takes a ticket from someone."""
+    key = body.get("key")
+    if not isinstance(key, str) or not JIRA_KEY_RE.match(key):
+        raise ApiError(400, "bad_key", "bad ticket key")
+    if not any(i["key"] == key for _, b in _jira_boards.values() for i in b["unassigned"]):
+        raise ApiError(403, "not_listed", f"{key} isn't in the unassigned list")
+    code, now, err = jira_call("GET", f"/issue/{key}?fields=assignee")
+    if code != 200 or not now:
+        raise ApiError(502, "jira", f"Jira answered {code}" + (f": {err}" if err else ""))
+    who = (now.get("fields") or {}).get("assignee")
+    if who:
+        _jira_boards.clear()
+        raise ApiError(409, "taken", f"{key} was just assigned to {who.get('displayName') or 'someone'}; nothing was changed")
+    code, _, err = jira_call("PUT", f"/issue/{key}/assignee", {"accountId": jira_my_account()})
+    if code not in (200, 204):
+        raise ApiError(502, "jira", f"Jira refused the change ({code})" + (f": {err}" if err else ""))
+    _jira_boards.clear()
+    jira_mine(force=True)
+    return {"ok": True, "message": f"{key} is assigned to you"}
+
+
 def act_term(body):
     return ensure_term(body.get("pane", ""))
 
 
 POSTS = {"/api/icons/seed": act_icons_seed, "/api/term": act_term, "/api/keys": act_keys, "/api/tell": act_tell, "/api/focus": act_focus, "/api/group": act_group, "/api/rename": act_rename,
          "/api/restart": act_restart, "/api/close": act_close, "/api/new": act_new, "/api/ask": act_ask,
-         "/api/jira/transition": act_jira_transition, "/api/prs/ready": act_pr_ready,
+         "/api/jira/transition": act_jira_transition, "/api/jira/assign": act_jira_assign, "/api/prs/ready": act_pr_ready,
          "/api/shell": act_shell}
 
 
@@ -1468,6 +1731,10 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_api(jira_mine)
         elif u.path == "/api/prs":
             self.handle_api(lambda: my_prs((q.get("force") or [""])[0] == "1"))
+        elif u.path == "/api/jira/boards":
+            self.handle_api(lambda: jira_boards((q.get("q") or [""])[0]))
+        elif u.path == "/api/jira/board":
+            self.handle_api(lambda: jira_board((q.get("id") or [""])[0]))
         elif u.path == "/api/jira/keys":
             self.handle_api(lambda: jira_keys((q.get("keys") or [""])[0]))
         elif u.path == "/api/jira/transitions":

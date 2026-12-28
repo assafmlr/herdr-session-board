@@ -34,6 +34,10 @@ This session becomes the control tower for every Claude session in the user's He
 
 Batch quiet events: don't message the user for every TURN DONE when several land together — one short board is better.
 
+### Prompts typed into the wrong session
+
+Whenever you peek a session, read its real draft (`board.draft(<pane>)`; an empty string is grey suggestion text, not a draft) and the user's latest submitted prompt. If either one belongs to another session's work (a different ticket, repo or PR, or orchestration tooling typed into a task session), tell the user right away: which session it landed in, which session owns that work, and suggest moving it there. Don't move, delete or send anything yourself; the user decides. If the prompt was already submitted and the session started on it, say so and suggest interrupting it.
+
 ## Commands
 
 | Need | Command |

@@ -17,6 +17,7 @@ subprocess gets an argument list.
 """
 import argparse
 import hashlib
+import glob
 import hmac
 import html
 import json
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -316,6 +318,82 @@ def last_activity(ansi):
     return para[:240]
 
 
+# ---- sessions editing the same checkout (read from their transcripts; nothing is written)
+CLASH_HOURS = 2
+TRANSCRIPTS = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects")
+_edits = {}  # session id -> {"path", "pos", "roots": {checkout: last edit time}}
+SHELL_WRITE_RE = re.compile(r"\bsed -i|\.write_text\(|\bopen\([^)\n]*,\s*[\"'][wa]b?[\"']|\bgit apply\b")
+SHELL_CD_RE = re.compile(r"(?:^|[;&|\n]\s*)cd\s+([^\s;&|]+)")
+
+
+def git_top(path):
+    """The checkout (or worktree) a path is in, or None."""
+    d = os.path.abspath(path)
+    while d != os.path.dirname(d):
+        if os.path.exists(os.path.join(d, ".git")):
+            return d
+        d = os.path.dirname(d)
+    return None
+
+
+def edited_paths(entry):
+    """Paths one transcript entry wrote to: the edit tools' files, and the folder of shell commands that edit in place."""
+    content = (entry.get("message") or {}).get("content")
+    if entry.get("type") != "assistant" or not isinstance(content, list):
+        return []
+    out = []
+    for b in content:
+        if not isinstance(b, dict) or b.get("type") != "tool_use":
+            continue
+        inp = b.get("input") or {}
+        if b.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+            out.append(inp.get("file_path") or inp.get("notebook_path"))
+        elif b.get("name") == "Bash" and SHELL_WRITE_RE.search(str(inp.get("command"))):
+            cds = SHELL_CD_RE.findall(inp["command"])
+            out.append(os.path.join(entry.get("cwd") or "/", os.path.expanduser(cds[-1].strip("'\""))) if cds else entry.get("cwd"))
+    return [p for p in out if isinstance(p, str) and p]
+
+
+def edited_roots(sid, now):
+    """Checkouts this session edited in the last CLASH_HOURS. Reads only what was added to its transcript since last time."""
+    if not UUID_RE.match(sid):
+        return set()
+    e = _edits.get(sid)
+    if not e:
+        found = glob.glob(os.path.join(TRANSCRIPTS, "*", sid + ".jsonl"))
+        if not found:
+            return set()
+        e = _edits[sid] = {"path": found[0], "pos": max(0, os.path.getsize(found[0]) - 4_000_000), "roots": {}}
+    with open(e["path"], "rb") as f:
+        f.seek(e["pos"])
+        data = f.read()
+    end = data.rfind(b"\n") + 1  # leave a half-written last line for next time
+    e["pos"] += end
+    for line in data[:end].splitlines():
+        if b'"tool_use"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+            at = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+        except (ValueError, KeyError, AttributeError):
+            continue
+        if now - at < CLASH_HOURS * 3600:
+            for root in filter(None, map(git_top, edited_paths(entry))):
+                e["roots"][root] = max(at, e["roots"].get(root, 0))
+    return {r for r, at in e["roots"].items() if now - at < CLASH_HOURS * 3600}
+
+
+def mark_clashes(rows, now):
+    """row["clash"]: checkouts this session and another live one both edited lately."""
+    roots = {r["session_id"]: safe(edited_roots, r["session_id"], now, default=set()) for r in rows}
+    for r in rows:
+        r["clash"] = []
+        for root in sorted(roots[r["session_id"]]):
+            others = [o["name"] for o in rows if o is not r and root in roots[o["session_id"]]]
+            if others:
+                r["clash"].append({"folder": os.path.basename(root), "path": root, "with": others})
+
+
 def build_board():
     now = time.time()
     agents = [a for a in herdr_json("agent", "list")["agents"] if a.get("agent") == "claude"]
@@ -333,6 +411,8 @@ def build_board():
         assign_icons(rows, now)
     for r in rows:
         r["prs"] = open_prs_for(r)
+        r["repo"] = git_head(r["cwd"])[0]
+    mark_clashes(rows, now)
     order = {"blocked": 0, "idle": 1, "done": 1, "working": 2}
     rows.sort(key=lambda r: (order.get(r["status"], 3), -(r["for"] or 0), r["name"]))
     manager = next((r for r in rows if r["pane"] == CFG["manager_pane"]), None) or \
@@ -1001,7 +1081,19 @@ def git_head(cwd):
 
 
 MAIN_CI_DAYS = 14  # the main-branch CI card also covers repos where I merged a PR in the last N days
+REVIEWS_MAX = 20
+BOT_RE = re.compile(r"renovate|dependabot|\bbot\b|-bot$", re.I)
 MY_PRS_QUERY = """query {
+  viewer { login }
+  reviews: search(query: "is:pr is:open draft:false review-requested:@me -author:@me archived:false sort:updated-desc", type: ISSUE, first: 50) {
+    issueCount
+    nodes { ... on PullRequest {
+      number title url createdAt updatedAt headRefName baseRefName additions deletions
+      author { login } repository { nameWithOwner }
+      reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    } }
+  }
   merged: search(query: "is:pr is:merged author:@me archived:false merged:>=%s sort:updated-desc", type: ISSUE, first: 100) {
     nodes { ... on PullRequest { repository { nameWithOwner } } }
   }
@@ -1019,7 +1111,7 @@ MY_PRS_QUERY = """query {
     } }
   }
 }"""
-_my_prs = {"at": 0.0, "list": [], "running": False, "error": "", "main_ci": []}
+_my_prs = {"at": 0.0, "list": [], "running": False, "error": "", "main_ci": [], "reviews": [], "reviews_total": 0}
 
 
 def ci_state(rollup):
@@ -1067,6 +1159,27 @@ def fetch_main_ci(repos):
     return out
 
 
+def review_requests(data):
+    """Open PRs of others waiting for my review: those asking me by name, then people's, then bots', newest first."""
+    me = (data.get("viewer") or {}).get("login") or ""
+    found = data.get("reviews") or {}
+    out = []
+    for p in found.get("nodes") or []:
+        if not p.get("number"):
+            continue
+        asked = [n.get("requestedReviewer") or {} for n in ((p.get("reviewRequests") or {}).get("nodes") or [])]
+        out.append({"number": p["number"], "title": p.get("title", ""), "url": p.get("url", ""),
+                    "repo": (p.get("repository") or {}).get("nameWithOwner", ""), "author": (p.get("author") or {}).get("login", ""),
+                    "branch": p.get("headRefName", ""), "base": p.get("baseRefName", ""),
+                    "plus": p.get("additions") or 0, "minus": p.get("deletions") or 0,
+                    "created": p.get("createdAt", ""), "updated": p.get("updatedAt", ""),
+                    "ci": ci_state((((p.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}).get("statusCheckRollup")),
+                    "me": bool(me) and any(a.get("login") == me for a in asked),
+                    "teams": [a["name"] for a in asked if a.get("name")]})
+    out.sort(key=lambda p: (not p["me"], bool(BOT_RE.search(p["author"]))))  # stable: keeps newest first within each
+    return out[:REVIEWS_MAX], found.get("issueCount") or len(out)
+
+
 def fetch_my_prs():
     """All my open PRs on GitHub in one read-only GraphQL search."""
     try:
@@ -1102,6 +1215,7 @@ def fetch_my_prs():
                                       for n in ((p.get("reviewRequests") or {}).get("nodes") or [])]})
         with _pr_lock:
             _my_prs.update(at=time.time(), list=out, error="")
+            _my_prs["reviews"], _my_prs["reviews_total"] = review_requests(data)
         repos = sorted({n for p in nodes + merged if (n := (p.get("repository") or {}).get("nameWithOwner"))}, key=str.lower)
         try:
             with _pr_sem:
@@ -1132,7 +1246,7 @@ def my_prs(force=False):
         if _my_prs["error"] and not _my_prs["list"]:
             raise ApiError(502, "github", f"GitHub search failed: {_my_prs['error']}")
         return {"prs": list(_my_prs["list"]), "fetched_at": _my_prs["at"], "error": _my_prs["error"],
-                "main_ci": list(_my_prs["main_ci"])}
+                "main_ci": list(_my_prs["main_ci"]), "reviews": list(_my_prs["reviews"]), "reviews_total": _my_prs["reviews_total"]}
 
 
 def act_pr_ready(body):
@@ -1499,13 +1613,44 @@ def act_jira_transition(body):
     return {"ok": True, "message": f"{key} moved to {allowed[tid]['to']}"}
 
 
+def jira_my_account():
+    if JIRA_ACCOUNT:
+        return JIRA_ACCOUNT
+    code, me, err = jira_call("GET", "/myself")
+    if code != 200 or not (me or {}).get("accountId"):
+        raise ApiError(502, "jira", f"Jira answered {code}" + (f": {err}" if err else ""))
+    return me["accountId"]
+
+
+def act_jira_assign(body):
+    """Assign an unassigned ticket of the watched board to me. Never takes a ticket from someone."""
+    key = body.get("key")
+    if not isinstance(key, str) or not JIRA_KEY_RE.match(key):
+        raise ApiError(400, "bad_key", "bad ticket key")
+    if not any(i["key"] == key for _, b in _jira_boards.values() for i in b["unassigned"]):
+        raise ApiError(403, "not_listed", f"{key} isn't in the unassigned list")
+    code, now, err = jira_call("GET", f"/issue/{key}?fields=assignee")
+    if code != 200 or not now:
+        raise ApiError(502, "jira", f"Jira answered {code}" + (f": {err}" if err else ""))
+    who = (now.get("fields") or {}).get("assignee")
+    if who:
+        _jira_boards.clear()
+        raise ApiError(409, "taken", f"{key} was just assigned to {who.get('displayName') or 'someone'}; nothing was changed")
+    code, _, err = jira_call("PUT", f"/issue/{key}/assignee", {"accountId": jira_my_account()})
+    if code not in (200, 204):
+        raise ApiError(502, "jira", f"Jira refused the change ({code})" + (f": {err}" if err else ""))
+    _jira_boards.clear()
+    jira_mine(force=True)
+    return {"ok": True, "message": f"{key} is assigned to you"}
+
+
 def act_term(body):
     return ensure_term(body.get("pane", ""))
 
 
 POSTS = {"/api/icons/seed": act_icons_seed, "/api/term": act_term, "/api/keys": act_keys, "/api/tell": act_tell, "/api/focus": act_focus, "/api/group": act_group, "/api/rename": act_rename,
          "/api/restart": act_restart, "/api/close": act_close, "/api/new": act_new, "/api/ask": act_ask,
-         "/api/jira/transition": act_jira_transition, "/api/prs/ready": act_pr_ready,
+         "/api/jira/transition": act_jira_transition, "/api/jira/assign": act_jira_assign, "/api/prs/ready": act_pr_ready,
          "/api/shell": act_shell}
 
 

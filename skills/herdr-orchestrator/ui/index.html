@@ -72,6 +72,8 @@ main.with-detail #detail { display: flex; }
 .total .linkbtn:first-of-type { margin-left: auto; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--muted); font-size: 12.5px; }
 .linkbtn:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
+.clash { color: #fcd34d; }
+.rowcompact { font-size: 11.5px; padding: 0 8px; margin-left: 6px; color: #fcd34d; border-color: rgba(234,179,8,.4); }
 .linkbtn.done { color: #6ee7b7; }
 .picks label { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; color: var(--text); }
 .picks input { width: auto; }
@@ -124,7 +126,7 @@ main.with-detail .total .n { display: inline; }  /* without a panel, the Session
 button.draftbtn.sm { font-size: 11px; padding: 0 7px; }
 .prs .dr { color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 11px; }
 .prs .sep { display: inline-block; width: 14px; }
-.jstart { font-size: 12px; padding: 2px 9px; color: #6ee7b7; border-color: rgba(16,185,129,.4); }
+.jstart, .jreview, .jassign { font-size: 12px; padding: 2px 9px; color: #6ee7b7; border-color: rgba(16,185,129,.4); }
 .empties { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 14px; font-size: 12px; color: var(--muted); }
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line);
   color: var(--gc); opacity: .75; text-transform: capitalize; }
@@ -453,7 +455,7 @@ main.with-detail .row { padding: 8px 10px; }
       <div class="d-title">
         <span id="dDot"></span><h2 id="dName"></h2><span id="dPill"></span>
         <button class="x" id="dMore" title="More: group, rename, compact, restart, close" aria-label="Session actions" aria-expanded="false">⋯</button>
-        <button class="x" id="dClose" title="Close panel">✕</button>
+        <button class="x" id="dClose" title="Close this panel (the session keeps running)">✕</button>
       </div>
       <div class="d-meta" id="dMeta"></div>
       <div class="d-menu" id="dMenu" hidden>
@@ -803,7 +805,7 @@ function renderBoard() {
       }
       html += `<div class="row${selected === s.pane ? " sel" : ""}" data-pane="${esc(s.pane)}" title="${esc(s.cwd)}">
         <div class="nm">${s.bang && s.status !== "blocked" ? "❗ " : ""}${esc(s.name)}${ticketChip(s)}</div>
-        ${pill(s.status, s)}<div class="age" title="time in this state">${age(s.for)}</div>${sub}${prLine(s)}${usageLine(s)}</div>`;
+        ${pill(s.status, s)}<div class="age" title="time in this state">${age(s.for)}</div>${sub}${clashLine(s)}${prLine(s)}${usageLine(s)}</div>`;
     }
     html += "</section>";
   }
@@ -993,8 +995,9 @@ function jiraRow(i, free) {  // free: an unassigned ticket, whose status the pag
   const prio = i.priority && !["Medium", "Low", "Lowest"].includes(i.priority)
     ? `<span class="lchip ${/high|critical|blocker/i.test(i.priority) ? "orange" : "gray"}">${esc(i.priority)}</span>` : "";
   const parent = i.parent ? `<span>↑ <a href="${esc(META.jira_site)}/browse/${esc(i.parent.key)}" target="_blank" rel="noopener noreferrer" title="${esc(i.parent.summary)}">${esc(i.parent.key)} · ${esc(i.parent.summary)}</a></span>` : "";
-  const action = sessions.length ? sessions.map((s) => `<button class="jsess" data-pane="${esc(s.pane)}" title="Open the session working on it">▶ ${esc(s.name)}</button>`).join("")
-    : !done ? `<button class="jstart" data-key="${esc(i.key)}" title="Open a new Claude session for this ticket">＋ Start session</button>` : "";
+  const assign = free ? `<button class="jassign" data-key="${esc(i.key)}" title="Assign this ticket to you in Jira (asks first)">Assign to me</button>` : "";
+  const action = assign + (sessions.length ? sessions.map((s) => `<button class="jsess" data-pane="${esc(s.pane)}" title="Open the session working on it">▶ ${esc(s.name)}</button>`).join("")
+    : !done ? `<button class="jstart" data-key="${esc(i.key)}" title="Open a new Claude session for this ticket">＋ Start session</button>` : "");
   return `<div class="lrow${done ? " dim" : ""}">
     <span class="ic" title="${esc(i.type)}">${JTYPE[i.type] || "•"}</span>
     <div class="body">
@@ -1071,12 +1074,21 @@ $("jiraList").addEventListener("click", async (ev) => {
   if (st) return openStatusPicker(st);
   const go = ev.target.closest("button.jstart");
   if (go) return startFromTicket(go.dataset.key);
+  const as = ev.target.closest("button.jassign");
+  if (as) return assignToMe(as.dataset.key);
   const b = ev.target.closest(".jsess");
   if (!b || !b.dataset.pane) return;
   showView("sessions");
   openDetail(b.dataset.pane);
 });
 
+async function assignToMe(key) {
+  const i = ((JBOARD && JBOARD.unassigned) || []).find((x) => x.key === key);
+  if (!i || !(await confirmDlg(`Assign ${key} to you?`, `“${i.summary}”. This changes the ticket in Jira.`, "Assign to me"))) return;
+  try { const r = await api("/api/jira/assign", { key }); toast(r.message, "ok"); }
+  catch (e) { toast(`${key}: ${e.message}`, "err", 12000); }
+  await loadJira(true);
+}
 async function openStatusPicker(btn) {
   const key = btn.dataset.key, from = btn.dataset.status;
   btn.disabled = true;
@@ -1157,6 +1169,29 @@ async function markReady(repo, number) {
   refreshBoard();
 }
 // One chip per repo I work in: the CI state of its main branch, opening that branch's CI runs.
+const reviewName = (p) => `pr${p.number}-${p.repo.split("/").pop().toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`.slice(0, 25).replace(/-+$/, "") + "-review";
+// The session reviewing a PR: its name has the number, as in "pr123-anything-review", and it isn't in another repo's folder.
+const reviewSession = (p) => allSessions().find((s) => s.name === reviewName(p))
+  || allSessions().find((s) => new RegExp(`(^|[^a-z0-9])pr-?${p.number}(?![0-9])`).test(s.name) && (!s.repo || s.repo === p.repo));
+function reviewsCard(list, total) {
+  if (!list.length) return "";
+  const look = { fail: ["✗", "CI failed"], pending: ["●", "CI running"], ok: ["✓", "CI passed"] };
+  const rows = list.map((p) => {
+    const s = reviewSession(p), [icon, tip] = look[p.ci] || ["–", "No CI checks"];
+    return `<div class="lrow">
+      <span class="ic"><span class="ciico ${p.ci || "none"}" title="${tip}">${icon}</span></span>
+      <div class="body">
+        <div class="l1"><a class="ref" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.repo.split("/").pop())} #${p.number}</a><span class="ttl" title="${esc(p.title)}">${esc(p.title)}</span></div>
+        <div class="l2"><span>by ${esc(p.author)}</span><span><span class="plus">+${p.plus}</span> <span class="minus">−${p.minus}</span></span><span title="updated ${esc(p.updated)}">updated ${ago(p.updated)} ago</span>${p.me ? '<span class="lchip orange">asked you</span>' : p.teams.length ? `<span title="asked through a team">${esc(p.teams.join(", "))}</span>` : ""}</div>
+      </div>
+      <div class="acts">${s ? `<button class="jsess" data-pane="${esc(s.pane)}" title="Open the session reviewing it">▶ ${esc(s.name)}</button>`
+        : `<button class="jreview" data-repo="${esc(p.repo)}" data-number="${p.number}" title="Open a new Claude session to review this PR">＋ Start review session</button>`}</div>
+    </div>`;
+  }).join("");
+  return `<section class="lcard${shut("github:reviews")}" style="--gc:var(--purple)">
+    <div class="lcard-h" ${foldHead("github:reviews")}><span class="dot"></span><span class="lt">Waiting for my review</span><span class="sub">asked by name first, then through your teams, bots last</span><span class="cnt">${list.length < total ? `${list.length} of ${total}` : total}</span></div>
+    ${rows}${list.length < total ? '<div class="lrow"><span></span><div class="body l2"><a href="https://github.com/pulls/review-requested" target="_blank" rel="noopener noreferrer">See all on GitHub ↗</a></div></div>' : ""}</section>`;
+}
 function mainCiCard(list) {
   list = list.filter((c) => c.ci);  // repos with no CI on the latest commit aren't listed
   if (!list.length) return "";
@@ -1229,13 +1264,15 @@ function renderPrs() {
     html += "</section>";
   }
   if (!prs.length) html = '<div class="lempty">No open pull requests. 🎉</div>';
-  $("ghList").innerHTML = html + mainCiCard(PRS.main_ci || []);
+  $("ghList").innerHTML = html + reviewsCard(PRS.reviews || [], PRS.reviews_total || 0) + mainCiCard(PRS.main_ci || []);
 }
 $("ghList").addEventListener("click", (ev) => {
   const d = ev.target.closest(".draftbtn");
   if (d) return markReady(d.dataset.repo, Number(d.dataset.number));
   const f = ev.target.closest(".jstart");
   if (f) return startFromPr(f.dataset.repo, Number(f.dataset.number));
+  const rv = ev.target.closest(".jreview");
+  if (rv) return startReview(rv.dataset.repo, Number(rv.dataset.number));
   const b = ev.target.closest(".jsess");
   if (!b || !b.dataset.pane) return;
   showView("sessions");
@@ -1290,13 +1327,20 @@ function prLine(s) {
   };
   return `<div class="sub prs">${prs.map(one).join('<span class="sep">  </span>')}</div>`;
 }
+const clashText = (c) => `⚠ also editing ${c.folder}: ${c.with.join(", ")}`;
+function clashLine(s) {
+  return (s.clash || []).map((c) => `<div class="sub clash" title="${esc(`${clashText(c)}\n${c.path}\nBoth changed files there in the last 2 hours: one can overwrite the other's work.`)}">${esc(clashText(c))}</div>`).join("");
+}
+const idleClean = (s) => (s.status === "idle" || s.status === "done") && !s.draft;
+function sendCompact(s) { return action("/api/tell", { pane: s.pane, text: "/compact" }, `Sent /compact to ${s.name}`); }
 function usageLine(s) {
   if (s.ctx == null && s.five_h == null) return "";
   const lvl = (c) => c >= 90 ? "full" : c >= 75 ? "high" : c >= 60 ? "mid" : "";
   const parts = [];
   if (s.ctx != null) parts.push(`<span title="Context window used${s.ctx >= 75 ? ": compaction is near" : ""}">ctx <b class="${lvl(s.ctx)}">${s.ctx}%</b></span>`);
   if (s.five_h != null) parts.push(`<span title="5-hour usage limit used">5h <b class="${lvl(s.five_h)}">${s.five_h}%</b></span>`);
-  return `<div class="sub usage">${parts.join(" · ")}</div>`;
+  const full = s.ctx >= 75 && idleClean(s) ? `<button class="rowcompact" title="Context is ${s.ctx}% full: send /compact to free it up">Compact</button>` : "";
+  return `<div class="sub usage">${parts.join(" · ")}${full}</div>`;
 }
 
 const TYPE_GROUP = { Bug: "bugs", Spike: "investigations", Epic: "refinement" };
@@ -1319,15 +1363,27 @@ function openNewForm(name, cwd, group, prompt) {
   $("nCwd").focus();
 }
 const prSessionName = (p) => `pr-${p.number}-${p.repo.split("/").pop().toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`.slice(0, 32).replace(/-+$/, "");
+// A folder of this repo, if a live session is in one; otherwise "" (the default folder, to be corrected in the form).
+function repoFolder(repo) {
+  const all = allSessions().filter((s) => s.repo === repo), short = repo.split("/").pop();
+  return ((all.find((s) => s.cwd.split("/").pop() === short) || all[0]) || {}).cwd || "";
+}
+function startReview(repo, number) {
+  const p = ((PRS && PRS.reviews) || []).find((x) => x.repo === repo && x.number === number);
+  if (!p) return;
+  openNewForm(reviewName(p), repoFolder(repo), "reviews",
+    `Review pull request ${repo}#${number} by ${p.author}: ${p.title}\n${p.url}\nBranch ${p.branch} into ${p.base}\n\n` +
+    `Read the description and the full diff (gh pr diff ${number} --repo ${repo}), and the code around the changes. ` +
+    `Report real problems by severity, each with file and line, then your overall view. ` +
+    `Don't change this folder's branch, and don't comment, approve or push anything on GitHub until I say so.`);
+}
 function startFromPr(repo, number) {
   const p = ((PRS && PRS.prs) || []).find((x) => x.repo === repo && x.number === number);
   if (!p) return;
-  const short = repo.split("/").pop(), fails = p.failed || [];
-  // A folder of this repo, if a live session is in one; otherwise the default folder, to be corrected in the form.
-  const near = allSessions().find((s) => (s.cwd || "").split("/").pop() === short) || allSessions().find((s) => (s.prs || []).some((x) => x.repo === repo));
+  const fails = p.failed || [];
   const problems = [...new Set([prStatus(p)[1], p.ci === "fail" ? "CI failed" : "", p.mergeable === "CONFLICTING" ? `Conflicts with ${p.base}` : "",
     p.review === "CHANGES_REQUESTED" ? "Changes requested" : ""].filter(Boolean))];
-  openNewForm(prSessionName(p), near && near.cwd, "implementation",
+  openNewForm(prSessionName(p), repoFolder(repo), "implementation",
     `Pull request ${repo}#${number}: ${p.title}\n${p.url}\nBranch ${p.branch} into ${p.base}\n\nWhat needs fixing: ${problems.join("; ")}\n` +
     (fails.length ? `Failing checks:\n${fails.map((f) => `- ${f.name}: ${f.url}`).join("\n")}\n` : "") +
     `\nWork on the PR's branch. If this folder has another branch checked out or uncommitted changes, use a separate git worktree. ` +
@@ -1544,6 +1600,7 @@ $("board").addEventListener("click", (ev) => {
   const d = ev.target.closest(".draftbtn");
   if (d) return markReady(d.dataset.repo, Number(d.dataset.number));
   const row = ev.target.closest(".row");
+  if (row && ev.target.closest(".rowcompact")) { const s = findSession(row.dataset.pane); if (s) sendCompact(s); return; }
   if (row) openDetail(row.dataset.pane);
 });
 
@@ -1628,8 +1685,8 @@ function closeDetail() {
   syncHash();
   document.querySelectorAll(".row.sel").forEach((r) => r.classList.remove("sel"));
 }
-$("dClose").onclick = () => { if (!isManager(selected)) fallbackToManager(selected); };
 const isManager = (pane) => !!(BOARD && BOARD.manager && BOARD.manager.pane === pane);
+$("dClose").onclick = () => { if (!isManager(selected)) fallbackToManager(selected); };
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && selected && document.activeElement !== $("live") && !document.querySelector("dialog[open]") && !isManager(selected)) fallbackToManager(selected);
 });
@@ -1657,6 +1714,7 @@ function renderDetailHead() {
   let alert = "";
   if (s.status === "blocked") alert = `<span class="q">❗ Waiting on you: ${esc(s.question || "approval or question")} — answer it in Herdr.</span>`;
   else if (s.draft) alert = `<span class="draft">✎ Unsent draft in its prompt box: ${esc(s.draft)}</span>`;
+  for (const c of s.clash || []) alert += `${alert ? "<br>" : ""}<span class="clash" title="${esc(c.path)}">${esc(clashText(c))}. One can overwrite the other's work.</span>`;
   const t = ticketOf(s);
   if (t && t.cat === "done")
     alert += `${alert ? "<br>" : ""}<span class="tdone">✓ <a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">${esc(t.key)}</a> is ${esc(t.status)} in Jira: close this session when you're finished with it.</span>`;
@@ -1893,7 +1951,7 @@ $("aName").addEventListener("keydown", async (e) => {
 });
 $("aCompact").onclick = () => {
   const s = findSession(selected);
-  if (s) action("/api/tell", { pane: s.pane, text: "/compact" }, `Sent /compact to ${s.name}`);
+  if (s) sendCompact(s);
 };
 $("aRestart").onclick = async () => {
   const s = findSession(selected);

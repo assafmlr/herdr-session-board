@@ -45,25 +45,38 @@ main.with-detail.with-shell { grid-template-columns: var(--leftw, 260px) 1fr var
 .shell-body { flex: 1; min-height: 0; background: #0d1117; }
 #shellFrame { width: 100%; height: 100%; border: 0; display: block; }
 #shellBtn.on { background: #2b4a8b; border-color: #3b5fae; }
-#shellBtn[hidden], #aClose[hidden], #dClose[hidden] { display: none; }
+#shellBtn[hidden], #dMore[hidden], #dMenu[hidden], #dClose[hidden] { display: none; }
 main.with-detail #left { padding: 12px 10px 40px; }
 main.with-detail .row { padding: 6px 6px; gap: 3px 6px; grid-template-columns: 1fr auto 40px; }
 main.with-detail #mgrPane { display: none; }
-main.with-detail .ask-head { flex-wrap: wrap; gap: 6px; }
 #left { overflow-y: auto; padding: 16px 20px 40px; }
 #detail { display: none; border-left: 1px solid var(--line); background: var(--panel); overflow: hidden; flex-direction: column; }
 main.with-detail #detail { display: flex; }
 
-.ask { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; }
-.ask-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.ask-head .title { font-weight: 600; }
+.ask { background: #0d1220; border: 1px solid var(--line); }
+.ask:focus-within { border-color: var(--accent); }
+.ask textarea { display: block; background: none; border: 0; padding: 0; min-height: 22px; max-height: 180px; resize: none; field-sizing: content; }
+.ask-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.ask-foot .title { font-weight: 600; font-size: 13px; min-width: 0; }
+#askLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#askBtn { width: 30px; height: 30px; padding: 0; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .asklink { background: none; border: 0; padding: 2px 4px 2px 0; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .asklink:hover { color: #FDB927; }
 .mgr-icon { display: inline-block; width: 20px; height: 20px; flex: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.4 2h2.4c.3 2.3 1 3.4 2.2 3.4s1.9-1.1 2.2-3.4h2.4c-.1 2.6.9 4.2 2.6 5v15H4.8V7c1.7-.8 2.7-2.4 2.6-5z' fill='%23552583' stroke='%23FDB927' stroke-width='1.2' stroke-linejoin='round'/%3E%3Ctext x='12' y='18.3' text-anchor='middle' font-family='Arial Black, Helvetica Neue, Arial, sans-serif' font-weight='900' font-size='8.6' fill='%23FDB927'%3E24%3C/text%3E%3C/svg%3E") center / contain no-repeat; }
 #dDot .mgr-icon { width: 22px; height: 22px; vertical-align: middle; }
-.ask-row { display: flex; gap: 8px; align-items: flex-end; }
-.ask-row textarea { min-height: 38px; height: 38px; }
-.ask .note { margin-top: 6px; font-size: 12.5px; }
+.ask .note { font-size: 12.5px; }
+#askNote:not(:empty) { margin-top: 6px; }
+.total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; color: var(--muted); font-size: 12.5px; margin: 0 4px 10px; }
+.total .n { display: none; }
+.total b { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.total .linkbtn:first-of-type { margin-left: auto; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--muted); font-size: 12.5px; }
+.linkbtn:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
+.linkbtn.done { color: #6ee7b7; }
+.picks label { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; color: var(--text); }
+.picks input { width: auto; }
+.picks p { margin: 0 0 8px; }
+main.with-detail .total .n { display: inline; }  /* without a panel, the Sessions tile shows it */
 
 .group { margin-bottom: 14px; }
 .group-head .gname { text-transform: capitalize; }
@@ -246,15 +259,17 @@ button.draftbtn.sm { font-size: 11px; padding: 0 7px; }
   .pill.ic-dance.working::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.2 6.5h5v9.2h-5z' fill='%23f8fafc' stroke='%2394a3b8' stroke-width='.8'/%3E%3Cpath d='M6.2 8.2h5' stroke='%23cbd5e1' stroke-width='.7'/%3E%3Cpath d='M4.6 14.6h7.6c2.6 0 4.6.9 7.3 1.9 1.6.6 2.7 1.4 2.7 2.6v.7H4.6z' fill='%23262626' stroke='%23d1d5db' stroke-width='1.1' stroke-linejoin='round'/%3E%3Cpath d='M13.5 16.4c1.8.2 3.3.7 4.8 1.4' stroke='%23e5e7eb' stroke-width='.9' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4.4 19.8h17.8v1.1H4.4z' fill='%23a1a1aa'/%3E%3Cpath d='M4.4 19.8h3.4v1.8H4.4z' fill='%23d4d4d8'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.2 6.5h5v9.2h-5z' fill='%23f8fafc' stroke='%2394a3b8' stroke-width='.8'/%3E%3Cpath d='M6.2 8.2h5' stroke='%23cbd5e1' stroke-width='.7'/%3E%3Cpath d='M4.6 14.6h7.6c2.6 0 4.6.9 7.3 1.9 1.6.6 2.7 1.4 2.7 2.6v.7H4.6z' fill='%23262626' stroke='%23d1d5db' stroke-width='1.1' stroke-linejoin='round'/%3E%3Cpath d='M13.5 16.4c1.8.2 3.3.7 4.8 1.4' stroke='%23e5e7eb' stroke-width='.9' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4.4 19.8h17.8v1.1H4.4z' fill='%23a1a1aa'/%3E%3Cpath d='M4.4 19.8h3.4v1.8H4.4z' fill='%23d4d4d8'/%3E%3C/svg%3E"); background-position: 2px 1px, 10px 1px; }
 }
 
-.d-head { padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+.d-head { position: relative; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+.d-menu { position: absolute; right: 18px; top: 48px; z-index: 4; width: 230px; display: grid; gap: 6px; padding: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.d-menu label { font-size: 12px; color: var(--muted); }
+.d-menu select, .d-menu input { width: 100%; }
+.d-menu button { text-align: left; }
 .d-title { display: flex; align-items: center; gap: 10px; }
 .d-title h2 { margin: 0; font-size: 17px; }
-.d-title .x { margin-left: auto; padding: 2px 10px; }
+.d-title .x { padding: 2px 10px; flex: none; }
+.d-title #dMore { margin-left: auto; }
+.d-title #dMore[hidden] + .x { margin-left: auto; }
 .d-meta { color: var(--muted); font-size: 12px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.d-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
-.d-actions .grp { display: flex; gap: 6px; align-items: center; }
-.d-actions input { width: 170px; padding: 5px 8px; }
-.d-actions select { padding: 5px 8px; }
 .d-alert { margin-top: 8px; font-size: 13px; }
 .viewbar { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .viewbar .tab { padding: 3px 12px; border-radius: 999px; font-size: 12.5px; }
@@ -307,7 +322,7 @@ header h1, header button, .vtab { white-space: nowrap; }
 .lv-head h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: .1px; }
 .lv-head .note { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
 .lv-head .note.err { color: #fca5a5; }
-.lv-head button { font-size: 12.5px; padding: 5px 12px; }
+.lv-head button { font-size: 12.5px; padding: 5px 12px; white-space: nowrap; flex: none; }
 .tiles { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
 .tile { flex: 1 1 150px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; border-top: 3px solid var(--tc); }
 .tile b { display: block; font-size: 22px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
@@ -319,6 +334,15 @@ header h1, header button, .vtab { white-space: nowrap; }
 .lcard-h .lt { font-weight: 650; font-size: 14px; }
 .lcard-h .sub { color: var(--muted); font-size: 12px; }
 .lcard-h .cnt { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; font-variant-numeric: tabular-nums; }
+.lcard-h[data-fold] { cursor: pointer; user-select: none; }
+.lcard-h[data-fold]:hover .lt, .lcard-h[data-fold]:hover::before { color: var(--accent); }
+.lcard-h[data-fold]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
+.lcard-h[data-fold]::before { content: "▾"; width: 16px; flex: none; color: var(--muted); font-size: 20px; line-height: 16px; text-align: center; }
+.lcard.shut .lcard-h::before { content: "▸"; }
+.lcard.shut .lcard-h { border-bottom: 0; }
+.lcard.shut > :not(.lcard-h) { display: none; }
+.lcard.shut:has(.row.sel) .lcard-h { box-shadow: inset 3px 0 0 var(--accent); }
+.lcard:not(.shut) .foldalert { display: none; }
 .lrow { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 14px; padding: 12px 16px; align-items: start; }
 .lrow + .lrow { border-top: 1px solid var(--line); }
 .lrow:hover { background: rgba(255,255,255,.025); }
@@ -352,6 +376,12 @@ select.jstat { font-size: 12px; padding: 3px 8px; border-radius: 7px; max-width:
 .jdone-toggle { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); font-size: 12.5px; padding: 9px 16px; }
 .jdone-toggle:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,.025); }
 .jdone-list .lrow { border-top: 1px solid var(--line); }
+#boardList { margin-top: 10px; max-height: 50vh; overflow-y: auto; }
+#boardList button { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; }
+#boardList button:hover, #boardList button:focus-visible { background: var(--panel2); outline: none; }
+#boardList button.on { color: var(--accent); font-weight: 600; }
+#boardList .note { font-weight: 400; font-size: 12px; }
+#boardList div.note { padding: 8px 10px; }
 /* GitHub-specific */
 .ciico { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; text-decoration: none; }
 .ciico.ok { color: #34d399; background: rgba(16,185,129,.14); }
@@ -372,7 +402,7 @@ button.draftbtn:hover:not(:disabled) { color: var(--text); border-style: solid; 
 main.with-detail #sessTiles { display: none; }
 #sessTiles .tile { padding: 8px 14px; }
 #sessTiles .tile b { font-size: 19px; }
-.ask { border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+.ask { border-radius: 14px; padding: 12px 12px 10px 14px; margin-bottom: 14px; }
 #away { border-radius: 12px; padding: 12px 16px; margin-bottom: 14px; }
 .empties { margin: 2px 2px 14px; }
 .tk { font-weight: 600; padding: 0 8px; line-height: 18px; vertical-align: 1px; }
@@ -390,31 +420,30 @@ main.with-detail .row { padding: 8px 10px; }
   <div class="views" role="tablist">
     <button class="vtab on" id="vSessions" role="tab">Sessions</button>
     <button class="vtab" id="vJira" role="tab">My Jira <span class="vn" id="jiraN"></span></button>
-    <button class="vtab" id="vGh" role="tab">GitHub <span class="vn" id="ghN"></span></button>
+    <button class="vtab" id="vGh" role="tab">PRs &amp; CI <span class="vn" id="ghN"></span></button>
   </div>
   <div class="counts" id="counts"></div>
   <div class="spacer"></div>
   <a class="oncall" id="oncall" target="_blank" rel="noopener noreferrer" hidden></a>
   <button id="shellBtn" title="Show or hide the terminal on the right" hidden>&gt;_ Terminal</button>
-  <button id="alertsBtn" title="Desktop notifications when a session needs you or finishes its turn">🔕 Alerts off</button>
+  <button id="alertsBtn" title="Desktop notifications: a session needs you or finishes its turn, a PR's CI fails or it's ready to merge, a main branch starts failing">🔕 Alerts off</button>
   <button class="primary" id="newBtn">+ New session</button>
 </header>
 <main id="main">
   <section id="left"><div class="lv">
     <div class="banner" id="banner"></div>
     <div class="ask">
-      <div class="ask-head">
-        <button class="title asklink" id="askTitle" title="Open the session manager"><span class="mgr-icon"></span><span id="askLabel">Ask the manager</span></button>
+      <textarea id="askText" rows="1" aria-label="Message to the session manager" placeholder="Ask the manager…"></textarea>
+      <div class="ask-foot">
+        <button class="title asklink" id="askTitle" title="Open the session manager"><span class="mgr-icon"></span><span id="askLabel">Manager</span></button>
         <span id="mgrPill"></span>
         <span class="note" id="mgrPane"></span>
         <span class="spacer"></span>
-      </div>
-      <div class="ask-row">
-        <textarea id="askText" placeholder="What should be done? (⌘↵)"></textarea>
-        <button class="primary" id="askBtn">Send</button>
+        <button class="primary" id="askBtn" title="Send (⌘↵)" aria-label="Send"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z"/></svg></button>
       </div>
       <div class="note" id="askNote"></div>
     </div>
+    <div class="total" id="sessTotal"></div>
     <div class="tiles" id="sessTiles"></div>
     <div id="away" hidden></div>
     <div id="board"></div>
@@ -423,15 +452,18 @@ main.with-detail .row { padding: 8px 10px; }
     <div class="d-head">
       <div class="d-title">
         <span id="dDot"></span><h2 id="dName"></h2><span id="dPill"></span>
+        <button class="x" id="dMore" title="More: group, rename, compact, restart, close" aria-label="Session actions" aria-expanded="false">⋯</button>
         <button class="x" id="dClose" title="Close panel">✕</button>
       </div>
       <div class="d-meta" id="dMeta"></div>
-      <div class="d-actions" id="dActions">
-        <button id="aFocus">Focus in Herdr</button>
+      <div class="d-menu" id="dMenu" hidden>
+        <label for="aGroup">Group</label>
         <select id="aGroup" title="Group: applies as soon as you pick one"></select>
-        <input id="aName" placeholder="Rename… (Enter)" spellcheck="false" title="Type a new name and press Enter">
+        <label for="aName">Rename</label>
+        <input id="aName" placeholder="New name, then Enter" spellcheck="false" title="Type a new name and press Enter">
+        <button id="aCompact">Compact</button>
         <button id="aRestart" title="Restart on the latest Claude Code; the conversation is kept">Restart</button>
-        <button class="danger" id="aClose">Close</button>
+        <button class="danger" id="aClose">Close session</button>
       </div>
       <div class="d-alert" id="dAlert"></div>
     </div>
@@ -457,6 +489,7 @@ main.with-detail .row { padding: 8px 10px; }
     <div class="lv-head">
       <div><h2>My Jira</h2><div class="note" id="jiraNote">Your tickets: active sprint, future sprints, backlog</div></div>
       <span class="spacer"></span>
+      <button id="jiraBoardBtn" title="Choose which Jira board to watch">All my tickets ▾</button>
       <button id="jiraRefresh" title="Fetch from Jira now">↻ Refresh</button>
     </div>
     <div id="jiraList"></div>
@@ -491,6 +524,13 @@ main.with-detail .row { padding: 8px 10px; }
       <button type="submit" class="primary" id="nSubmit">Open session</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="boardDlg">
+  <h3>Jira board to watch</h3>
+  <input id="boardQ" type="search" placeholder="Search boards by name…" aria-label="Search boards" spellcheck="false" autocomplete="off">
+  <div id="boardList"></div>
+  <div class="btns"><button type="button" id="boardCancel">Cancel</button></div>
 </dialog>
 
 <dialog id="confirmDlg">
@@ -607,6 +647,109 @@ function allSessions() {
 }
 const findSession = (pane) => allSessions().find((s) => s.pane === pane);
 
+// ------------------------------------------------------------ collapsible groups (all three views; remembered in this browser)
+let folded = new Set();
+try { folded = new Set(JSON.parse(localStorage.getItem("folded") || "[]")); } catch (_) {}
+const shut = (id) => folded.has(id) ? " shut" : "";
+const foldHead = (id) => `data-fold="${esc(id)}" role="button" tabindex="0" aria-expanded="${!folded.has(id)}" title="Click to collapse or expand"`;
+function setFolds(ids, closed) {
+  for (const id of ids) closed ? folded.add(id) : folded.delete(id);
+  localStorage.setItem("folded", JSON.stringify([...folded]));
+  for (const head of document.querySelectorAll("[data-fold]")) {
+    const f = folded.has(head.dataset.fold);
+    head.parentElement.classList.toggle("shut", f);
+    head.setAttribute("aria-expanded", String(!f));
+  }
+  if (BOARD) renderTotal();
+  sizeLeft();
+}
+const toggleFold = (head) => setFolds([head.dataset.fold], !folded.has(head.dataset.fold));
+// Entering a session opens its group and brings its row into view.
+function revealRow(pane) {
+  const g = BOARD && BOARD.groups.find((x) => x.sessions.some((s) => s.pane === pane));
+  if (!g) return;
+  if (folded.has("sessions:" + g.key)) setFolds(["sessions:" + g.key], false);
+  const row = [...document.querySelectorAll("#board .row")].find((x) => x.dataset.pane === pane);
+  if (!row) return;
+  const box = $("left"), r = row.getBoundingClientRect(), b = box.getBoundingClientRect();  // scrollIntoView would move the page too
+  if (r.top < b.top) box.scrollTop -= b.top - r.top + 8;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 8;
+}
+
+// The line above the groups: total, close finished sessions, collapse / expand all.
+const shownFolds = () => BOARD.groups.filter((g) => g.sessions.length).map((g) => "sessions:" + g.key);
+function renderTotal() {
+  const n = BOARD.groups.reduce((k, g) => k + g.sessions.length, 0), ids = shownFolds(), fin = finishedSessions().length;
+  $("sessTotal").innerHTML = `<span class="n"><b>${n}</b> session${n === 1 ? "" : "s"}</span>` +
+    (fin ? `<button class="linkbtn done" id="closeDone" title="Sessions whose Jira ticket is done. Asks first.">✓ Close ${fin} finished</button>` : "") +
+    (ids.length > 1 ? `<button class="linkbtn" id="foldAll">${ids.every((id) => folded.has(id)) ? "Expand all" : "Collapse all"}</button>` : "");
+}
+$("sessTotal").addEventListener("click", (ev) => {
+  if (ev.target.closest("#closeDone")) return closeFinished();
+  if (ev.target.closest("#foldAll")) { const ids = shownFolds(); setFolds(ids, !ids.every((id) => folded.has(id))); }
+});
+
+// Header counts: each click opens the next session in that state (board order, wrapping around).
+$("counts").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-jump]");
+  if (!b || !BOARD) return;
+  const want = b.dataset.jump === "blocked" ? ["blocked"] : ["idle", "done"];
+  const all = BOARD.groups.flatMap((g) => g.sessions), at = all.findIndex((s) => s.pane === selected);
+  const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find((s) => want.includes(s.status));
+  if (!next) return;
+  showView("sessions");
+  openDetail(next.pane);
+});
+
+// Sessions whose ticket is done and that are safe to close: idle, with nothing typed in their prompt box.
+function finishedSessions() {
+  return BOARD.groups.flatMap((g) => g.sessions).filter((s) => {
+    const k = ticketOf(s);
+    return k && k.cat === "done" && (s.status === "idle" || s.status === "done") && !s.draft;
+  });
+}
+async function closeFinished() {
+  const list = finishedSessions();
+  if (!list.length) return;
+  const box = document.createElement("div");
+  box.className = "picks";
+  box.innerHTML = "<p>Their Jira tickets are done. Untick any you want to keep.</p>" + list.map((s) =>
+    `<label><input type="checkbox" checked value="${esc(s.session_id)}"> ${esc(s.name)} <span class="note">${esc(ticketOf(s).key)} · ${esc(ticketOf(s).status)}</span></label>`).join("") +
+    '<p class="note">This ends each Claude process and closes its tab. The conversations can still be resumed later with claude --resume.</p>';
+  if (!(await confirmDlg("Close finished sessions?", box, "Close sessions"))) return;
+  const ids = [...box.querySelectorAll("input:checked")].map((x) => x.value);
+  if (!ids.length) return;
+  const closed = [], kept = [], was = selected;
+  busyAction = true;
+  try {
+    for (const id of ids) {
+      const name = list.find((s) => s.session_id === id).name;
+      try {
+        BOARD = await api("/api/board");  // look again right before each close: it may have started working
+        const s = finishedSessions().find((x) => x.session_id === id);
+        if (!s) { kept.push(`${name}: no longer idle, or already gone`); continue; }
+        await api("/api/close", { pane: s.pane });
+        closed.push(name);
+        if (s.pane === was) fallbackToManager(s.pane);
+      } catch (e) { kept.push(`${name}: ${e.message}`); }
+    }
+  } finally {
+    busyAction = false;
+    await refreshBoard();
+  }
+  toast((closed.length ? `Closed ${closed.join(", ")}` : "Nothing was closed") + (kept.length ? `\nNot closed:\n${kept.join("\n")}` : ""), kept.length ? "warn" : "ok", 9000);
+}
+
+document.addEventListener("click", (ev) => {
+  const head = ev.target.closest("[data-fold]");
+  if (head) toggleFold(head);
+});
+document.addEventListener("keydown", (ev) => {
+  if ((ev.key !== "Enter" && ev.key !== " ") || !ev.target.matches("[data-fold]")) return;
+  ev.preventDefault();
+  toggleFold(ev.target);
+});
+
 // ------------------------------------------------------------ board
 async function refreshBoard() {
   try {
@@ -625,8 +768,8 @@ async function refreshBoard() {
 function renderBoard() {
   const c = BOARD.counts || {};
   $("counts").innerHTML = [
-    c.blocked ? `<span class="pill blocked">❗ ${c.blocked} waiting on you</span>` : "",
-    c.turn ? `<span class="pill turn">${c.turn} your turn</span>` : "",
+    c.blocked ? `<button class="pill blocked" data-jump="blocked" title="Open the next session waiting on you">❗ ${c.blocked} waiting on you</button>` : "",
+    c.turn ? `<button class="pill turn" data-jump="turn" title="Open the next session where it's your turn">${c.turn} your turn</button>` : "",
   ].join("");
 
   const m = BOARD.manager;
@@ -646,8 +789,10 @@ function renderBoard() {
   for (const g of BOARD.groups) {
     if (!g.sessions.length) continue;  // empty groups collapse into chips below
     const color = `var(${GROUP_COLORS[g.key] || "--muted"})`;
-    html += `<section class="group lcard" style="--gc:${color}">
-      <div class="group-head lcard-h"><span class="dot"></span><span class="lt gname">${esc(g.key.replace("-", " "))}</span>
+    const fid = "sessions:" + g.key, waiting = g.sessions.filter((s) => s.status === "blocked").length;
+    html += `<section class="group lcard${shut(fid)}" style="--gc:${color}">
+      <div class="group-head lcard-h" ${foldHead(fid)}><span class="dot"></span><span class="lt gname">${esc(g.key.replace("-", " "))}</span>
+      ${waiting ? `<span class="pill blocked foldalert" title="${waiting} waiting on you">❗ ${waiting}</span>` : ""}
       <span class="cnt">${g.sessions.length}</span></div>`;
     for (const s of g.sessions) {
       let sub = "";
@@ -668,6 +813,7 @@ function renderBoard() {
       `<span class="chip" style="--gc:var(${GROUP_COLORS[g.key] || "--muted"})">${esc(g.dot)} ${esc(g.key.replace("-", " "))}</span>`).join("") + "</div>";
   }
   $("board").innerHTML = html;
+  renderTotal();
   updateTitle();
   notifyChanges();
   if (JIRA) renderJira();  // session buttons on tickets follow the live sessions
@@ -743,6 +889,64 @@ $("vJira").onclick = () => showView("jira");
 $("vGh").onclick = () => showView("github");
 $("jiraRefresh").onclick = () => loadJira();
 
+// The board being watched: {id, name}, "all" for no board, or null until one is known. Remembered in this browser;
+// the first time, it's the board of my active sprint.
+let jiraBoard = null, JBOARD = null, jiraBoardErr = "", jiraAgain = false;
+try { jiraBoard = JSON.parse(localStorage.getItem("jiraBoard") || "null"); } catch (_) {}
+function sprintBoardId() {
+  const n = {};
+  for (const i of JIRA.issues || []) if (i.sprint && i.sprint.state === "active" && i.sprint.board) n[i.sprint.board] = (n[i.sprint.board] || 0) + 1;
+  return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || null;
+}
+async function loadJiraBoard() {
+  const id = jiraBoard === "all" ? null : jiraBoard ? jiraBoard.id : sprintBoardId();
+  jiraBoardErr = "";
+  if (!id) { JBOARD = null; return; }
+  if (JBOARD && String(JBOARD.id) !== String(id)) JBOARD = null;
+  try {
+    const b = await api("/api/jira/board?id=" + encodeURIComponent(id));
+    if (jiraAgain) return;  // another board was picked meanwhile
+    JBOARD = b;
+    jiraBoard = { id: b.id, name: b.name };
+    localStorage.setItem("jiraBoard", JSON.stringify(jiraBoard));
+  } catch (e) { jiraBoardErr = `Couldn't load the board: ${e.message}`; }
+}
+const recentBoards = () => { try { return JSON.parse(localStorage.getItem("jiraBoards") || "[]"); } catch (_) { return []; } };
+function pickBoard(b) {
+  $("boardDlg").close();
+  jiraBoard = b; JBOARD = null;
+  localStorage.setItem("jiraBoard", JSON.stringify(b));
+  if (b !== "all") localStorage.setItem("jiraBoards", JSON.stringify([b, ...recentBoards().filter((x) => x.id !== b.id)].slice(0, 6)));
+  if (jiraLoading) jiraAgain = true; else loadJira();
+}
+let boardHits = [], boardSeq = 0;
+function showBoards(list, note) {
+  boardHits = list;
+  const on = (b) => (b === "all" ? jiraBoard === "all" : jiraBoard && jiraBoard.id === b.id) ? " class=\"on\"" : "";
+  $("boardList").innerHTML = list.map((b, n) => `<button type="button" data-n="${n}"${on(b)}>${b === "all" ? 'All my tickets <span class="note">no board</span>'
+    : `${esc(b.name)} <span class="note">${esc([b.project, b.type].filter(Boolean).join(" · "))}</span>`}</button>`).join("") + (note ? `<div class="note">${esc(note)}</div>` : "");
+}
+function showRecentBoards() {
+  const cur = jiraBoard && jiraBoard !== "all" ? [jiraBoard] : [];
+  showBoards(["all", ...cur, ...recentBoards().filter((b) => !cur.length || b.id !== cur[0].id)], "Type to search all boards.");
+}
+$("jiraBoardBtn").onclick = () => { $("boardQ").value = ""; boardSeq++; showRecentBoards(); $("boardDlg").showModal(); $("boardQ").focus(); };
+$("boardCancel").onclick = () => $("boardDlg").close();
+$("boardList").addEventListener("click", (ev) => { const b = ev.target.closest("[data-n]"); if (b) pickBoard(boardHits[Number(b.dataset.n)]); });
+$("boardQ").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && $("boardQ").value.trim() && boardHits.length) { ev.preventDefault(); pickBoard(boardHits[0]); } });
+$("boardQ").addEventListener("input", () => {
+  const q = $("boardQ").value.trim(), seq = ++boardSeq;
+  if (!q) return showRecentBoards();
+  showBoards([], "Searching…");
+  setTimeout(async () => {
+    if (seq !== boardSeq) return;
+    let list = [], note = "";
+    try { list = (await api("/api/jira/boards?q=" + encodeURIComponent(q))).boards; note = list.length ? "" : "No board with that name."; }
+    catch (e) { note = "Couldn't search boards: " + e.message; }
+    if (seq === boardSeq) showBoards(list, note);
+  }, 250);
+});
+
 let jiraLoading = false;
 async function loadJira(quiet) {
   if (jiraLoading || !(META && META.jira)) return;
@@ -750,20 +954,30 @@ async function loadJira(quiet) {
   if (!quiet || !JIRA) $("jiraNote").textContent = "Loading from Jira…";
   try {
     JIRA = await api("/api/jira");
+    await loadJiraBoard();
     renderJira();
   } catch (e) {
     $("jiraNote").className = "note err";
     $("jiraNote").textContent = "Couldn't load tickets: " + e.message + (JIRA ? " (showing the last list)" : "");
   } finally {
     jiraLoading = false;
+    if (jiraAgain) { jiraAgain = false; loadJira(); }
   }
 }
 // Keep it fresh on its own: every minute, and as soon as you come back to the page.
 setInterval(() => { if (!document.hidden) loadJira(true); }, 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadJira(true); });
-function sessionForKey(key) {
-  const k = key.toLowerCase();
-  return allSessions().find((s) => s.name === k || s.name.startsWith(k + "-") || s.name.includes(k));
+// Whole-key match: DEV-1234 is not in "dev-12345" or "xdev-1234".
+const hasKey = (text, key) => new RegExp(`(?<![a-z0-9])${key}(?![0-9])`, "i").test(text || "");
+const sessionsForKey = (key) => allSessions().filter((s) => hasKey(s.name, key));
+// My open PRs for a ticket: the key is in the PR's branch or title.
+const prsForKey = (key) => ((PRS && PRS.prs) || []).filter((p) => hasKey(p.branch, key) || hasKey(p.title, key));
+function jiraPrChip(p) {
+  const [icon, ci] = { ok: ["✓ ", "CI passed"], fail: ["✗ ", "CI failed"], pending: ["● ", "CI running"] }[p.ci] || ["", "No CI checks"];
+  const [bucket, reason, attn] = prStatus(p);
+  const css = attn === "attn" ? "orange" : { ready: "green", wait: "blue" }[bucket] || "gray";
+  const tip = [`${p.repo} #${p.number}: ${p.title}`, p.draft ? "Draft" : "", reason, reason === ci ? "" : ci].filter(Boolean).join("\n");
+  return `<a class="lchip ${css}" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="${esc(tip)}">${icon}${esc(p.repo.split("/").pop())} #${p.number}${p.draft ? " · draft" : ""} ↗</a>`;
 }
 let jiraEditing = false;  // a status dropdown is open: don't redraw the list under it
 const jiraShowDone = new Set();  // sections whose done tickets are expanded
@@ -773,30 +987,34 @@ const ago = (iso) => {
   return secs < 86400 ? age(secs) : `${Math.floor(secs / 86400)}d`;
 };
 const JCHIP = { indeterminate: "blue", new: "gray", done: "green" };
-function jiraRow(i) {
-  const s = sessionForKey(i.key);
+function jiraRow(i, free) {  // free: an unassigned ticket, whose status the page doesn't change
+  const sessions = sessionsForKey(i.key), prs = prsForKey(i.key);
   const done = i.cat === "done";
   const prio = i.priority && !["Medium", "Low", "Lowest"].includes(i.priority)
     ? `<span class="lchip ${/high|critical|blocker/i.test(i.priority) ? "orange" : "gray"}">${esc(i.priority)}</span>` : "";
   const parent = i.parent ? `<span>↑ <a href="${esc(META.jira_site)}/browse/${esc(i.parent.key)}" target="_blank" rel="noopener noreferrer" title="${esc(i.parent.summary)}">${esc(i.parent.key)} · ${esc(i.parent.summary)}</a></span>` : "";
-  const action = s ? `<button class="jsess" data-pane="${esc(s.pane)}" title="Open the session working on it">▶ ${esc(s.name)}</button>`
+  const action = sessions.length ? sessions.map((s) => `<button class="jsess" data-pane="${esc(s.pane)}" title="Open the session working on it">▶ ${esc(s.name)}</button>`).join("")
     : !done ? `<button class="jstart" data-key="${esc(i.key)}" title="Open a new Claude session for this ticket">＋ Start session</button>` : "";
   return `<div class="lrow${done ? " dim" : ""}">
     <span class="ic" title="${esc(i.type)}">${JTYPE[i.type] || "•"}</span>
     <div class="body">
       <div class="l1"><a class="ref" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.key)}</a><span class="ttl" title="${esc(i.summary)}">${esc(i.summary)}</span></div>
-      <div class="l2">${prio}${esc(i.type || "")}${parent ? " " + parent : ""}<span title="last updated ${esc(i.updated)}">updated ${ago(i.updated)} ago</span></div>
+      <div class="l2">${prio}${esc(i.type || "")}${parent ? " " + parent : ""}<span title="last updated ${esc(i.updated)}">updated ${ago(i.updated)} ago</span>${free ? `<span>${esc(i.sprint ? i.sprint.name : "Backlog")}</span>` : ""}</div>
+      ${prs.length ? `<div class="prstate">${prs.map(jiraPrChip).join("")}</div>` : ""}
     </div>
-    <div class="acts">${action}<button class="lchip jstat ${JCHIP[i.cat] || "gray"}" data-key="${esc(i.key)}" data-status="${esc(i.status)}" title="Change status (asks before changing it in Jira)">${esc(i.status)} ▾</button></div>
+    <div class="acts">${action}${free ? `<span class="lchip ${JCHIP[i.cat] || "gray"}">${esc(i.status)}</span>` : `<button class="lchip jstat ${JCHIP[i.cat] || "gray"}" data-key="${esc(i.key)}" data-status="${esc(i.status)}" title="Change status (asks before changing it in Jira)">${esc(i.status)} ▾</button>`}</div>
   </div>`;
 }
 function renderJira() {
   if (!JIRA || jiraEditing) return;
-  const issues = JIRA.issues || [];
+  const everything = JIRA.issues || [];
+  const issues = JBOARD ? everything.filter((i) => JBOARD.mine.includes(i.key)) : everything;
+  const off = everything.filter((i) => i.cat !== "done").length - issues.filter((i) => i.cat !== "done").length;
+  $("jiraBoardBtn").textContent = (JBOARD ? JBOARD.name : jiraBoard && jiraBoard !== "all" ? jiraBoard.name : "All my tickets") + " ▾";
   const open = issues.filter((i) => i.cat !== "done").length;
   $("jiraN").textContent = open ? `(${open})` : "";
-  $("jiraNote").className = "note";
-  $("jiraNote").textContent = `${open} open ticket${open === 1 ? "" : "s"} assigned to you · checked ${new Date(JIRA.fetched_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · refreshes every minute`;
+  $("jiraNote").className = jiraBoardErr ? "note err" : "note";
+  $("jiraNote").textContent = (jiraBoardErr ? `${jiraBoardErr} · showing all your tickets · ` : "") + `${open} open ticket${open === 1 ? "" : "s"} assigned to you${JBOARD ? ` on ${JBOARD.name}` : ""}${off ? ` (${off} more not on this board)` : ""} · checked ${new Date(JIRA.fetched_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · refreshes every minute`;
 
   // Sections: active sprint(s), then future sprints (by start date), then the backlog (no sprint).
   const day = (d) => d ? new Date(d).toLocaleDateString([], { day: "numeric", month: "short" }) : "";
@@ -826,15 +1044,24 @@ function renderJira() {
     const active = sec.list.filter((i) => i.cat !== "done").sort((a, b) => (order[a.cat] ?? 1) - (order[b.cat] ?? 1));
     const done = sec.list.filter((i) => i.cat === "done");
     const showDone = jiraShowDone.has(sec.id);
-    html += `<section class="lcard" style="--gc:${sec.gc}">
-      <div class="lcard-h"><span class="dot"></span><span class="lt">${esc(sec.title)}</span><span class="sub">${esc(sec.sub)}</span>
+    const fid = "jira:" + sec.id;
+    html += `<section class="lcard${shut(fid)}" style="--gc:${sec.gc}">
+      <div class="lcard-h" ${foldHead(fid)}><span class="dot"></span><span class="lt">${esc(sec.title)}</span><span class="sub">${esc(sec.sub)}</span>
         <span class="cnt" title="open${done.length ? " · done" : ""}">${active.length}${done.length ? ` open · ${done.length} done` : ""}</span></div>
-      ${active.map(jiraRow).join("") || (done.length ? "" : '<div class="lrow"><span></span><div class="body l2">Nothing here.</div></div>')}
+      ${active.map((i) => jiraRow(i)).join("") || (done.length ? "" : '<div class="lrow"><span></span><div class="body l2">Nothing here.</div></div>')}
       ${done.length ? `<button class="jdone-toggle" data-sec="${esc(sec.id)}">${showDone ? "▾ Hide" : "▸ Show"} ${done.length} done ticket${done.length === 1 ? "" : "s"}</button>
-        ${showDone ? `<div class="jdone-list">${done.map(jiraRow).join("")}</div>` : ""}` : ""}
+        ${showDone ? `<div class="jdone-list">${done.map((i) => jiraRow(i)).join("")}</div>` : ""}` : ""}
     </section>`;
   }
-  if (!issues.length) html = '<div class="lempty">No open tickets assigned to you.</div>';
+  if (!issues.length) html = `<div class="lempty">No open tickets assigned to you${JBOARD ? " on this board" : ""}.</div>`;
+  if (JBOARD) {
+    const free = JBOARD.unassigned, total = JBOARD.unassigned_total, fid = "jira:unassigned";
+    html += `<section class="lcard${shut(fid)}" style="--gc:var(--orange);margin-top:16px">
+      <div class="lcard-h" ${foldHead(fid)}><span class="dot"></span><span class="lt">Unassigned</span><span class="sub">open on ${esc(JBOARD.name)} · sprints first, then the top of the backlog</span>
+        <span class="cnt">${free.length < total ? `${free.length} of ${total}` : total}</span></div>
+      ${free.map((i) => jiraRow(i, true)).join("") || '<div class="lrow"><span></span><div class="body l2">Nothing here.</div></div>'}
+    </section>`;
+  }
   $("jiraList").innerHTML = html;
 }
 $("jiraList").addEventListener("click", async (ev) => {
@@ -892,12 +1119,12 @@ async function loadPrs(force) {
   if (prsLoading) return;
   prsLoading = true;
   if (!PRS || force) $("ghNote").textContent = "Loading from GitHub…";
-  try { PRS = await api("/api/prs" + (force ? "?force=1" : "")); renderPrs(); }
+  try { PRS = await api("/api/prs" + (force ? "?force=1" : "")); renderPrs(); renderJira(); notifyPrs(); }
   catch (e) { $("ghNote").className = "note err"; $("ghNote").textContent = "Couldn't load pull requests: " + e.message + (PRS ? " (showing the last list)" : ""); }
   finally { prsLoading = false; }
 }
 $("ghRefresh").onclick = () => loadPrs(true);
-setInterval(() => { if (!document.hidden) loadPrs(); }, 60 * 1000);
+setInterval(() => { if (!document.hidden || alertsOn()) loadPrs(); }, 60 * 1000);  // in the background too when alerts are on
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadPrs(); });
 
 function prStatus(p) {
@@ -931,15 +1158,16 @@ async function markReady(repo, number) {
 }
 // One chip per repo I work in: the CI state of its main branch, opening that branch's CI runs.
 function mainCiCard(list) {
+  list = list.filter((c) => c.ci);  // repos with no CI on the latest commit aren't listed
   if (!list.length) return "";
   const look = { fail: ["red", "✗", "CI failed"], pending: ["amber", "●", "CI running"], ok: ["green", "✓", "CI passed"] };
-  const rank = (c) => ["fail", "pending", "ok"].indexOf(c.ci) + 1 || 9;
+  const rank = (c) => ["fail", "pending", "ok"].indexOf(c.ci);
   const chips = [...list].sort((a, b) => rank(a) - rank(b)).map((c) => {
-    const [css, icon, text] = look[c.ci] || ["gray", "–", "No CI on the latest commit"];
+    const [css, icon, text] = look[c.ci];
     return `<a class="lchip ${css}" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" title="${esc(`${c.repo} · ${c.branch}: ${text}`)}">${icon} ${esc(c.repo.split("/").pop())} · ${esc(c.branch)} ↗</a>`;
   }).join("");
-  return `<section class="lcard" style="--gc:var(--blue)">
-    <div class="lcard-h"><span class="dot"></span><span class="lt">Main branch CI</span><span class="sub">repos with your open or recently merged PRs · click to open the CI</span><span class="cnt">${list.length}</span></div>
+  return `<section class="lcard${shut("github:ci")}" style="--gc:var(--blue)">
+    <div class="lcard-h" ${foldHead("github:ci")}><span class="dot"></span><span class="lt">Main branch CI</span><span class="sub">repos with your open or recently merged PRs · click to open the CI</span><span class="cnt">${list.length}</span></div>
     <div class="mainci">${chips}</div></section>`;
 }
 function renderPrs() {
@@ -953,15 +1181,16 @@ function renderPrs() {
                     wait: ["Waiting", "var(--blue)", "on review or CI"], draft: ["Drafts", "#94a3b8", "not ready for review yet"] };
   const groups = { ready: [], attn: [], wait: [], draft: [] };
   for (const p of prs) { const st = prStatus(p); groups[st[0]].push([p, st]); }
-  const sessionFor = (p) => allSessions().find((s) => (s.prs || []).some((x) => x.repo === p.repo && x.number === p.number));
+  const sessionFor = (p) => allSessions().find((s) => (s.prs || []).some((x) => x.repo === p.repo && x.number === p.number))
+    || allSessions().find((s) => s.name === prSessionName(p));
   let html = '<div class="tiles">' + Object.entries(buckets).map(([k, [title, color]]) =>
     `<div class="tile${groups[k].length ? "" : " zero"}" style="--tc:${color}"><b>${groups[k].length}</b><span>${title}</span></div>`).join("") + "</div>";
   const stChip = { ready: "green", attn: "orange", wait: "blue" };
   for (const [k, [title, color, sub]] of Object.entries(buckets)) {
     const list = groups[k].sort((a, b) => (b[0].updated || "").localeCompare(a[0].updated || ""));
     if (!list.length) continue;
-    html += `<section class="lcard" style="--gc:${color}">
-      <div class="lcard-h"><span class="dot"></span><span class="lt">${title}</span><span class="sub">${sub}</span><span class="cnt">${list.length}</span></div>`;
+    html += `<section class="lcard${shut("github:" + k)}" style="--gc:${color}">
+      <div class="lcard-h" ${foldHead("github:" + k)}><span class="dot"></span><span class="lt">${title}</span><span class="sub">${sub}</span><span class="cnt">${list.length}</span></div>`;
     for (const [p, st] of list) {
       const fails = p.failed || [];
       const failTip = esc(fails.map((f) => "✗ " + f.name).join("\n"));
@@ -990,6 +1219,7 @@ function renderPrs() {
         </div>
         <div class="acts">
           ${s ? `<button class="jsess" data-pane="${esc(s.pane)}" title="Open the session working on it">▶ ${esc(s.name)}</button>` : ""}
+          ${!s && st[2] === "attn" ? `<button class="jstart" data-repo="${esc(p.repo)}" data-number="${p.number}" title="Open a new Claude session on this PR, with the problem filled in">＋ Fix in a new session</button>` : ""}
           ${p.draft ? `<button class="draftbtn" data-repo="${esc(p.repo)}" data-number="${p.number}" title="Mark ready for review on GitHub (asks first)">Mark ready</button>` : ""}
           ${st[0] === "ready" ? `<a class="btn go" href="${esc(p.url)}#partial-pull-merging" target="_blank" rel="noopener noreferrer"
              title="Open this PR on GitHub at its merge box. The page never merges by itself.">Open to merge ↗</a>` : ""}
@@ -999,11 +1229,13 @@ function renderPrs() {
     html += "</section>";
   }
   if (!prs.length) html = '<div class="lempty">No open pull requests. 🎉</div>';
-  $("ghList").innerHTML = mainCiCard(PRS.main_ci || []) + html;
+  $("ghList").innerHTML = html + mainCiCard(PRS.main_ci || []);
 }
 $("ghList").addEventListener("click", (ev) => {
   const d = ev.target.closest(".draftbtn");
   if (d) return markReady(d.dataset.repo, Number(d.dataset.number));
+  const f = ev.target.closest(".jstart");
+  if (f) return startFromPr(f.dataset.repo, Number(f.dataset.number));
   const b = ev.target.closest(".jsess");
   if (!b || !b.dataset.pane) return;
   showView("sessions");
@@ -1069,18 +1301,37 @@ function usageLine(s) {
 
 const TYPE_GROUP = { Bug: "bugs", Spike: "investigations", Epic: "refinement" };
 function startFromTicket(key) {
-  const i = ((JIRA && JIRA.issues) || []).find((x) => x.key === key);
+  const i = [...((JIRA && JIRA.issues) || []), ...((JBOARD && JBOARD.unassigned) || [])].find((x) => x.key === key);
   if (!i) return;
+  openNewForm(key.toLowerCase(), $("nCwd").value, TYPE_GROUP[i.type] || "implementation",
+    `Jira ticket ${key} (${i.type}): ${i.summary}\n${i.url}\n\n` +
+    `Read the full ticket and its comments first, then investigate and propose a plan before changing code. ` +
+    `Don't commit, push or open a PR until I say so.`);
+}
+function openNewForm(name, cwd, group, prompt) {
   showView("sessions");
   $("nNote").textContent = ""; $("nNote").className = "note";
-  $("nName").value = key.toLowerCase();
-  $("nCwd").value = $("nCwd").value || (META ? META.default_cwd : "");
-  $("nGroup").value = TYPE_GROUP[i.type] || "implementation";
-  $("nPrompt").value = `Jira ticket ${key} (${i.type}): ${i.summary}\n${i.url}\n\n` +
-    `Read the full ticket and its comments first, then investigate and propose a plan before changing code. ` +
-    `Don't commit, push or open a PR until I say so.`;
+  $("nName").value = name;
+  $("nCwd").value = cwd || (META ? META.default_cwd : "");
+  $("nGroup").value = group;
+  $("nPrompt").value = prompt;
   $("newDlg").showModal();
   $("nCwd").focus();
+}
+const prSessionName = (p) => `pr-${p.number}-${p.repo.split("/").pop().toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`.slice(0, 32).replace(/-+$/, "");
+function startFromPr(repo, number) {
+  const p = ((PRS && PRS.prs) || []).find((x) => x.repo === repo && x.number === number);
+  if (!p) return;
+  const short = repo.split("/").pop(), fails = p.failed || [];
+  // A folder of this repo, if a live session is in one; otherwise the default folder, to be corrected in the form.
+  const near = allSessions().find((s) => (s.cwd || "").split("/").pop() === short) || allSessions().find((s) => (s.prs || []).some((x) => x.repo === repo));
+  const problems = [...new Set([prStatus(p)[1], p.ci === "fail" ? "CI failed" : "", p.mergeable === "CONFLICTING" ? `Conflicts with ${p.base}` : "",
+    p.review === "CHANGES_REQUESTED" ? "Changes requested" : ""].filter(Boolean))];
+  openNewForm(prSessionName(p), near && near.cwd, "implementation",
+    `Pull request ${repo}#${number}: ${p.title}\n${p.url}\nBranch ${p.branch} into ${p.base}\n\nWhat needs fixing: ${problems.join("; ")}\n` +
+    (fails.length ? `Failing checks:\n${fails.map((f) => `- ${f.name}: ${f.url}`).join("\n")}\n` : "") +
+    `\nWork on the PR's branch. If this folder has another branch checked out or uncommitted changes, use a separate git worktree. ` +
+    `Find the cause and propose a fix before changing code. Don't commit or push until I say so.`);
 }
 
 // ------------------------------------------------------------ "While you were away"
@@ -1232,7 +1483,7 @@ $("alertsBtn").onclick = async () => {
   if (!("Notification" in window)) return toast("This browser doesn't support notifications", "warn");
   if (alertsOn()) { localStorage.setItem("alerts", "off"); renderAlertsBtn(); return; }
   const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-  if (perm === "granted") { localStorage.setItem("alerts", "on"); toast("Alerts on: you'll get a notification when a session needs you or finishes, while this page isn't in front.", "ok"); }
+  if (perm === "granted") { localStorage.setItem("alerts", "on"); toast("Alerts on: you'll get a notification when a session needs you or finishes, a PR's CI fails or it becomes ready to merge, or a main branch starts failing, while this page isn't in front.", "ok"); }
   else toast("Notifications were not allowed; enable them for this page in the browser's site settings.", "warn", 9000);
   renderAlertsBtn();
 };
@@ -1250,11 +1501,42 @@ function notifyChanges() {
     else if ((s.status === "idle" || s.status === "done") && before === "working") alert1(s, `✓ ${s.name} finished its turn`, s.preview || "Your turn");
   }
 }
-function alert1(s, title, body) {
+function notify(tag, title, body, onclick) {
   try {
-    const n = new Notification(title, { body: body.slice(0, 180), tag: s.pane });
-    n.onclick = () => { window.focus(); openDetail(s.pane); n.close(); };
+    const n = new Notification(title, { body: body.slice(0, 180), tag });
+    n.onclick = () => { window.focus(); onclick(); n.close(); };
   } catch (_) {}
+}
+const alert1 = (s, title, body) => notify(s.pane, title, body, () => { showView("sessions"); openDetail(s.pane); });
+
+// Pure: PR and main-branch CI changes worth an alert, and the state to compare with next time.
+// Main counts only finished runs, so a branch that stays red alerts once, not on every new commit.
+function prAlerts(prev, prs, mains) {
+  const next = { pr: {}, main: { ...(prev && prev.main) } }, out = [];
+  for (const p of prs) {
+    const id = `${p.repo}#${p.number}`, was = prev && prev.pr[id];
+    const unknown = !p.merge_state || p.merge_state === "UNKNOWN";  // GitHub is still working it out
+    const now = { fail: p.ci === "fail", ready: unknown && was ? was.ready : prStatus(p)[0] === "ready" };
+    next.pr[id] = now;
+    if (!was) continue;
+    const name = `${p.repo.split("/").pop()} #${p.number}`, fails = p.failed || [];
+    if (now.fail && !was.fail) out.push({ tag: id, title: `✗ CI failed on ${name}`, body: [p.title, ...fails.map((f) => f.name)].join("\n"), url: (fails[0] || p).url });
+    else if (now.ready && !was.ready) out.push({ tag: id, title: `✓ ${name} is ready to merge`, body: p.title, url: p.url });
+  }
+  for (const c of mains) {
+    if (c.ci !== "ok" && c.ci !== "fail") continue;
+    if (prev && c.ci === "fail" && prev.main[c.repo] !== "fail" && c.repo in prev.main)
+      out.push({ tag: "main:" + c.repo, title: `✗ ${c.branch} is failing in ${c.repo.split("/").pop()}`, body: "CI failed on the latest commit", url: c.url });
+    next.main[c.repo] = c.ci;
+  }
+  return { next, out };
+}
+let lastPrs = null;
+function notifyPrs() {
+  const { next, out } = prAlerts(lastPrs, PRS.prs || [], PRS.main_ci || []);
+  lastPrs = next;
+  if (!alertsOn() || (document.hasFocus() && !document.hidden)) return;
+  for (const a of out) notify(a.tag, a.title, a.body, () => window.open(a.url, "_blank", "noopener"));
 }
 
 $("board").addEventListener("click", (ev) => {
@@ -1310,6 +1592,7 @@ function openDetail(pane) {
     selected = pane;
     $("dAlert").textContent = "";
     $("aName").value = "";
+    showMenu(false);
     $("live").innerHTML = "";
     closeTerm();
     liveHash = "";
@@ -1320,6 +1603,7 @@ function openDetail(pane) {
   document.querySelectorAll(".row").forEach((r) => r.classList.toggle("sel", r.dataset.pane === pane));
   renderDetailHead();
   setView(view);
+  revealRow(pane);
 }
 
 // After a session is closed (or vanishes), show the manager's panel rather than an empty one.
@@ -1367,7 +1651,7 @@ function renderDetailHead() {
   $("dClose").hidden = !!s.manager;  // the manager's panel can't be closed, only switched away from
   $("dName").textContent = s.name;
   $("dPill").innerHTML = pill(s.status, s) + ` <span class="note">${age(s.for)}</span>`;
-  $("dMeta").textContent = s.cwd || "";
+  $("dMeta").textContent = $("dMeta").title = s.cwd || "";
   if (document.activeElement !== $("aGroup")) $("aGroup").value = s.group || "";
   setActionsEnabled(s);
   let alert = "";
@@ -1384,13 +1668,15 @@ function setActionsEnabled(s) {
   const why = !s ? "session not live" : s.manager ? "not available for the session manager"
     : s.draft ? "it has an unsent draft" : !idleClean ? `only while idle (it is ${s.status})` : "";
   const set = (id, ok, title) => { $(id).disabled = !ok || busyAction; $(id).title = ok ? "" : title; };
-  set("aFocus", !!s, "session not live");
   set("aGroup", s && !s.manager && idleClean, why);
   set("aName", s && !s.manager, why);
   if (!$("aName").disabled) $("aName").title = "Type a new name and press Enter";
+  set("aCompact", s && !s.manager && idleClean, why);
+  if (!$("aCompact").disabled) $("aCompact").title = "Send /compact: Claude summarizes the conversation to free up context";
   set("aRestart", s && !s.manager && idleClean, why);
   set("aClose", s && !s.manager, why);
-  $("aClose").hidden = !!(s && s.manager);  // the session manager can never be closed from here
+  $("dMore").hidden = !s || !!s.manager;  // nothing in the menu applies to the session manager
+  if ($("dMore").hidden) showMenu(false);
 }
 
 // ------------------------------------------------------------ live screen + typing
@@ -1580,21 +1866,35 @@ async function action(path, body, okMsg) {
   }
 }
 
-$("aFocus").onclick = () => action("/api/focus", { pane: selected });
+// The ⋯ menu in a session's header. Clicking elsewhere closes it; a click in the terminal (an iframe) only shows up as a blur.
+function showMenu(on) {
+  $("dMenu").hidden = !on;
+  $("dMore").setAttribute("aria-expanded", String(on));
+}
+$("dMore").onclick = () => showMenu($("dMenu").hidden);
+$("dMenu").addEventListener("click", (e) => { if (e.target.closest("button")) showMenu(false); });
+$("dMenu").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); showMenu(false); $("dMore").focus(); } });
+document.addEventListener("click", (e) => { if (!e.target.closest("#dMenu, #dMore")) showMenu(false); });
+window.addEventListener("blur", () => showMenu(false));
 $("aGroup").onchange = () => {
   const g = $("aGroup").value, s = findSession(selected);
   if (!g || !s || g === s.group) return;
-  action("/api/group", { pane: selected, group: g });
+  showMenu(false);
+  action("/api/group", { pane: s.pane, group: g }).then(() => { if (selected === s.pane) revealRow(s.pane); });
 };
 $("aName").addEventListener("keydown", async (e) => {
-  if (e.key === "Escape") { $("aName").value = ""; $("aName").blur(); return; }
+  if (e.key === "Escape") { $("aName").value = ""; return; }
   if (e.key !== "Enter") return;
   e.preventDefault();
   const name = $("aName").value.trim();
   if (!name) return;
   if (!/^[a-z][a-z0-9_-]{0,31}$/.test(name)) return toast("Name must match [a-z][a-z0-9_-]* (max 32)", "warn");
-  if (await action("/api/rename", { pane: selected, name })) $("aName").value = "";
+  if (await action("/api/rename", { pane: selected, name })) { $("aName").value = ""; showMenu(false); }
 });
+$("aCompact").onclick = () => {
+  const s = findSession(selected);
+  if (s) action("/api/tell", { pane: s.pane, text: "/compact" }, `Sent /compact to ${s.name}`);
+};
 $("aRestart").onclick = async () => {
   const s = findSession(selected);
   if (!s || !(await confirmDlg(`Restart ${s.name}?`,
@@ -1616,7 +1916,7 @@ $("aClose").onclick = async () => {
 function confirmDlg(title, body, yes) {
   return new Promise((resolve) => {
     $("cTitle").textContent = title;
-    $("cBody").textContent = body;
+    $("cBody").replaceChildren(body);  // text, or an element
     $("cYes").textContent = yes || "Confirm";
     const dlg = $("confirmDlg");
     const done = (v) => { dlg.close(); resolve(v); };
@@ -1683,7 +1983,10 @@ $("newForm").addEventListener("submit", async (ev) => {
   $("nCwd").value = META.default_cwd;
   $("appTitle").textContent = META.title;
   document.title = META.title;
-  if (META.manager_label) $("askLabel").textContent = "Ask " + META.manager_label;
+  if (META.manager_label) {
+    $("askLabel").textContent = META.manager_label;
+    $("askText").placeholder = `Ask ${META.manager_label}…`;
+  }
   $("vJira").hidden = !META.jira;
   renderAlertsBtn();
   if (META.terminal) { $("shellBtn").hidden = false; renderShell(); }

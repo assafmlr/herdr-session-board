@@ -1060,6 +1060,8 @@ def fetch_main_ci(repos):
         if not ref:
             continue
         roll = (ref.get("target") or {}).get("statusCheckRollup") or {}
+        if not ci_state(roll):
+            continue  # no CI on the latest commit: nothing to show or open
         urls = [c.get("detailsUrl") or c.get("targetUrl") or "" for c in ((roll.get("contexts") or {}).get("nodes") or [])]
         out.append({"repo": repo, "branch": ref["name"], "ci": ci_state(roll), "url": main_ci_url(repo, ref["name"], urls)})
     return out
@@ -1268,7 +1270,7 @@ def pick_sprint(sprints):
         if found:
             x = sorted(found, key=lambda x: x.get("startDate") or "9999")[0]
             return {"id": x.get("id"), "name": x.get("name", ""), "state": state,
-                    "start": x.get("startDate", ""), "end": x.get("endDate", "")}
+                    "start": x.get("startDate", ""), "end": x.get("endDate", ""), "board": x.get("boardId")}
     return None
 _jira = {"at": 0.0, "data": None}
 _jira_lock = threading.Lock()
@@ -1300,7 +1302,7 @@ def jira_request(base, auth, method, path, body):
     """One HTTP request to Jira. Returns (status, json-or-None, error-text)."""
     import urllib.request, urllib.error
     req = urllib.request.Request(
-        f"{base}/rest/api/3{path}",
+        f"{base}{path}" if path.startswith("/rest/") else f"{base}/rest/api/3{path}",
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": auth, "Accept": "application/json", "Content-Type": "application/json"},
         method=method)
@@ -1355,30 +1357,88 @@ def jira_call(method, path, body=None):
     return code, data, err
 
 
+JIRA_FIELDS = ["summary", "status", "priority", "issuetype", "updated", "parent", JIRA_SPRINT_FIELD]
+
+
+def jira_issue(i):
+    """The part of a Jira issue the page shows."""
+    f = i.get("fields", {})
+    st, par = f.get("status") or {}, f.get("parent") or {}
+    return {
+        "key": i.get("key"), "summary": f.get("summary") or "",
+        "type": (f.get("issuetype") or {}).get("name", ""),
+        "status": st.get("name", ""), "cat": (st.get("statusCategory") or {}).get("key", ""),
+        "priority": (f.get("priority") or {}).get("name", ""), "updated": f.get("updated", ""),
+        "parent": {"key": par.get("key"), "summary": (par.get("fields") or {}).get("summary", "")} if par else None,
+        "url": f"{JIRA_SITE}/browse/{i.get('key')}",
+        "sprint": pick_sprint(f.get(JIRA_SPRINT_FIELD)),
+    }
+
+
 def jira_mine(force=False):
     with _jira_lock:
         if not force and _jira["data"] and time.time() - _jira["at"] < 50:  # the page polls each minute
             return _jira["data"]
         code, body, err = jira_call("POST", "/search/jql", {
-            "jql": JIRA_JQL, "maxResults": 100,
-            "fields": ["summary", "status", "priority", "issuetype", "updated", "parent", JIRA_SPRINT_FIELD]})
+            "jql": JIRA_JQL, "maxResults": 100, "fields": JIRA_FIELDS})
         if code != 200 or body is None:
             raise ApiError(502, "jira", f"Jira answered {code}" + (f": {err}" if err else ""))
-        issues = []
-        for i in body.get("issues", []):
-            f = i.get("fields", {})
-            st, par = f.get("status") or {}, f.get("parent") or {}
-            issues.append({
-                "key": i.get("key"), "summary": f.get("summary") or "",
-                "type": (f.get("issuetype") or {}).get("name", ""),
-                "status": st.get("name", ""), "cat": (st.get("statusCategory") or {}).get("key", ""),
-                "priority": (f.get("priority") or {}).get("name", ""), "updated": f.get("updated", ""),
-                "parent": {"key": par.get("key"), "summary": (par.get("fields") or {}).get("summary", "")} if par else None,
-                "url": f"{JIRA_SITE}/browse/{i.get('key')}",
-                "sprint": pick_sprint(f.get(JIRA_SPRINT_FIELD)),
-            })
+        issues = [jira_issue(i) for i in body.get("issues", [])]
         _jira.update(at=time.time(), data={"issues": issues, "fetched_at": time.time(), "jql": JIRA_JQL})
         return _jira["data"]
+
+
+# ---- boards (Jira's agile API, read-only)
+UNASSIGNED_MAX = 30  # a board's backlog can hold hundreds: show its sprints' unassigned tickets, then the top of the backlog
+_jira_boards = {}  # board id -> (at, data)
+
+
+def jira_agile(path, **params):
+    from urllib.parse import urlencode
+    try:
+        code, data, err = jira_call("GET", f"/rest/agile/1.0/board{path}?{urlencode(params)}")
+    except ApiError as e:
+        if e.code == "jira_auth" and _jira["data"]:  # the same login just listed my tickets, so it's the permission
+            raise ApiError(502, "jira_scope", "This Jira login can't read boards: an API token without scopes can, "
+                                              "or one with the Jira Software board scopes.")
+        raise
+    if code != 200 or data is None:
+        raise ApiError(502, "jira", f"Jira answered {code}" + (f": {err}" if err else ""))
+    return data
+
+
+def jira_boards(q):
+    """Boards whose name contains q."""
+    data = jira_agile("", maxResults=30, name=(q or "").strip()[:100])
+    return {"boards": [{"id": b["id"], "name": b.get("name", ""), "type": b.get("type", ""),
+                        "project": (b.get("location") or {}).get("projectKey", "")} for b in data.get("values", [])]}
+
+
+def jira_board(raw):
+    """One board: which of my tickets are on it, and its open unassigned tickets."""
+    if not re.fullmatch(r"[0-9]{1,9}", raw or ""):
+        raise ApiError(400, "bad_board", "bad board id")
+    at, data = _jira_boards.get(raw, (0, None))
+    if data and time.time() - at < 50:
+        return data
+    info = jira_agile(f"/{raw}")
+    mine = jira_agile(f"/{raw}/issue", jql=JIRA_JQL, fields="summary", maxResults=100)
+    free = "assignee is EMPTY AND statusCategory != Done"
+    fields = ",".join(JIRA_FIELDS)
+    sprint = jira_agile(f"/{raw}/issue", jql=f"{free} AND (sprint in openSprints() OR sprint in futureSprints())",
+                        fields=fields, maxResults=UNASSIGNED_MAX)
+    rest = jira_agile(f"/{raw}/issue", jql=free, fields=fields, maxResults=UNASSIGNED_MAX)  # in the board's rank order
+    rank = {"active": 0, "future": 1}
+    out = {}
+    for i in sorted(map(jira_issue, sprint.get("issues", [])), key=lambda i: rank.get((i["sprint"] or {}).get("state"), 2)):
+        out[i["key"]] = i
+    for i in map(jira_issue, rest.get("issues", [])):
+        out.setdefault(i["key"], i)
+    data = {"id": info["id"], "name": info.get("name", ""), "project": (info.get("location") or {}).get("projectKey", ""),
+            "mine": [i["key"] for i in mine.get("issues", [])],
+            "unassigned": list(out.values())[:UNASSIGNED_MAX], "unassigned_total": rest.get("total", len(out))}
+    _jira_boards[raw] = (time.time(), data)
+    return data
 
 
 _jira_keys = {}  # key -> (at, info)
@@ -1526,6 +1586,10 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_api(jira_mine)
         elif u.path == "/api/prs":
             self.handle_api(lambda: my_prs((q.get("force") or [""])[0] == "1"))
+        elif u.path == "/api/jira/boards":
+            self.handle_api(lambda: jira_boards((q.get("q") or [""])[0]))
+        elif u.path == "/api/jira/board":
+            self.handle_api(lambda: jira_board((q.get("id") or [""])[0]))
         elif u.path == "/api/jira/keys":
             self.handle_api(lambda: jira_keys((q.get("keys") or [""])[0]))
         elif u.path == "/api/jira/transitions":

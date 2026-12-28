@@ -127,6 +127,21 @@ The page also keeps an API token in `~/.config/herdr-ui/token` (mode 0600) and i
   To replace an expired token, repeat steps 1 and 2; no restart needed. To remove it:
   `security delete-generic-password -s herdr-session-board-jira`.
 
+**Jira from any Claude session.** `skills/herdr-orchestrator/scripts/jira.py` calls the Jira REST API (v3) with the
+same login, so every session can share the board's login and needs no acli or token of its own. It prints the JSON
+response and never prints the token:
+
+```bash
+J=<plugin or checkout>/skills/herdr-orchestrator/scripts/jira.py
+python3 $J check                                   # is the login working?
+python3 $J GET "/issue/PROJ-1?expand=changelog"    # ticket with its history
+python3 $J GET /issue/PROJ-1/comment
+python3 $J POST /search/jql --data '{"jql": "assignee = currentUser()", "fields": ["summary"]}'
+python3 $J PUT /issue/PROJ-1 --data @body.json     # body from a file
+```
+
+To have every session use it, point them at it from your `~/.claude/CLAUDE.md`.
+
 ### Name your board
 
 "Session Manager" is only the default: give the board and its session manager names of your own. It's all in your
@@ -162,6 +177,8 @@ python3 $O focus <pane|name>                     # switch your Herdr view there
 python3 $O new <name> <cwd> --prompt "task" [--trust] [--new-workspace] [-- <claude args>]
 python3 $O close <name>                          # close a session this orchestrator opened
 ```
+
+For Jira calls from sessions with the board's login, see `jira.py` under [Jira login](#jira-login).
 
 It must run inside a Herdr pane (`HERDR_ENV=1`). `SKILL.md` has the rules the session manager follows: it never
 answers approvals or questions for you, never closes sessions it didn't open, and never commits.

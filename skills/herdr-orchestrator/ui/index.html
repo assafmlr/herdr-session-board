@@ -358,6 +358,7 @@ select.jstat { font-size: 12px; padding: 3px 8px; border-radius: 7px; max-width:
 .ciico.fail { color: #fca5a5; background: rgba(240,82,82,.16); }
 .ciico.pending { color: #fcd34d; background: rgba(234,179,8,.14); }
 .ciico.none { color: var(--muted); background: rgba(148,163,184,.1); }
+.mainci { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
 .prstate { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .prstate a.fj { color: #fca5a5; font-size: 12px; text-decoration: none; }
 .prstate a.fj:hover { text-decoration: underline; }
@@ -928,6 +929,19 @@ async function markReady(repo, number) {
   await loadPrs(true);
   refreshBoard();
 }
+// One chip per repo I work in: the CI state of its main branch, opening that branch's CI runs.
+function mainCiCard(list) {
+  if (!list.length) return "";
+  const look = { fail: ["red", "✗", "CI failed"], pending: ["amber", "●", "CI running"], ok: ["green", "✓", "CI passed"] };
+  const rank = (c) => ["fail", "pending", "ok"].indexOf(c.ci) + 1 || 9;
+  const chips = [...list].sort((a, b) => rank(a) - rank(b)).map((c) => {
+    const [css, icon, text] = look[c.ci] || ["gray", "–", "No CI on the latest commit"];
+    return `<a class="lchip ${css}" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" title="${esc(`${c.repo} · ${c.branch}: ${text}`)}">${icon} ${esc(c.repo.split("/").pop())} · ${esc(c.branch)} ↗</a>`;
+  }).join("");
+  return `<section class="lcard" style="--gc:var(--blue)">
+    <div class="lcard-h"><span class="dot"></span><span class="lt">Main branch CI</span><span class="sub">repos with your open or recently merged PRs · click to open the CI</span><span class="cnt">${list.length}</span></div>
+    <div class="mainci">${chips}</div></section>`;
+}
 function renderPrs() {
   if (!PRS) return;
   const prs = PRS.prs || [];
@@ -985,7 +999,7 @@ function renderPrs() {
     html += "</section>";
   }
   if (!prs.length) html = '<div class="lempty">No open pull requests. 🎉</div>';
-  $("ghList").innerHTML = html;
+  $("ghList").innerHTML = mainCiCard(PRS.main_ci || []) + html;
 }
 $("ghList").addEventListener("click", (ev) => {
   const d = ev.target.closest(".draftbtn");

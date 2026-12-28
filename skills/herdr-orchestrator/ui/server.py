@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "scripts")
@@ -1000,7 +1000,11 @@ def git_head(cwd):
         return None, None
 
 
+MAIN_CI_DAYS = 14  # the main-branch CI card also covers repos where I merged a PR in the last N days
 MY_PRS_QUERY = """query {
+  merged: search(query: "is:pr is:merged author:@me archived:false merged:>=%s sort:updated-desc", type: ISSUE, first: 100) {
+    nodes { ... on PullRequest { repository { nameWithOwner } } }
+  }
   search(query: "is:pr is:open author:@me archived:false", type: ISSUE, first: 100) {
     nodes { ... on PullRequest {
       number title url isDraft createdAt updatedAt headRefName baseRefName reviewDecision
@@ -1015,23 +1019,68 @@ MY_PRS_QUERY = """query {
     } }
   }
 }"""
-_my_prs = {"at": 0.0, "list": [], "running": False, "error": ""}
+_my_prs = {"at": 0.0, "list": [], "running": False, "error": "", "main_ci": []}
+
+
+def ci_state(rollup):
+    st = ((rollup or {}).get("state") or "").upper()
+    return "fail" if st in ("FAILURE", "ERROR") else "pending" if st in ("PENDING", "EXPECTED") else "ok" if st == "SUCCESS" else None
+
+
+def main_ci_url(repo, branch, urls):
+    """The page listing a branch's CI runs, on whichever CI its checks point to (CircleCI, GitHub Actions, else its commits)."""
+    q = quote(branch, safe="")
+    if any(u.startswith("https://app.circleci.com/") for u in urls):
+        m = next(filter(None, (re.match(r"https://app\.circleci\.com/pipelines/([\w.-]+/[\w.-]+/[\w.-]+)", u) for u in urls)), None)
+        return f"https://app.circleci.com/pipelines/{m.group(1) if m else 'github/' + repo}?branch={q}"
+    if any(u.startswith(f"https://github.com/{repo}/actions/") for u in urls):
+        return f"https://github.com/{repo}/actions?query=branch%3A{q}"
+    return f"https://github.com/{repo}/commits/{quote(branch)}"
+
+
+def fetch_main_ci(repos):
+    """CI state of the default branch's latest commit in each repo (read-only)."""
+    repos = [r for r in repos if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", r)][:30]
+    if not repos:
+        return []
+    parts = []
+    for i, repo in enumerate(repos):
+        owner, name = repo.split("/")
+        parts.append(f'''r{i}: repository(owner: "{owner}", name: "{name}") {{ defaultBranchRef {{ name target {{ ... on Commit {{
+          statusCheckRollup {{ state contexts(first: 100) {{ nodes {{ __typename
+            ... on CheckRun {{ detailsUrl }} ... on StatusContext {{ targetUrl }} }} }} }} }} }} }} }}''')
+    r = run(["gh", "api", "graphql", "-f", "query=query { " + "\n".join(parts) + " }"], timeout=40)
+    try:  # one unreadable repo makes gh exit 1 but still print the others
+        data = json.loads(r.stdout).get("data") or {}
+    except ValueError:
+        raise RuntimeError((r.stderr or r.stdout).strip()[:200])
+    out = []
+    for i, repo in enumerate(repos):
+        ref = (data.get(f"r{i}") or {}).get("defaultBranchRef")
+        if not ref:
+            continue
+        roll = (ref.get("target") or {}).get("statusCheckRollup") or {}
+        urls = [c.get("detailsUrl") or c.get("targetUrl") or "" for c in ((roll.get("contexts") or {}).get("nodes") or [])]
+        out.append({"repo": repo, "branch": ref["name"], "ci": ci_state(roll), "url": main_ci_url(repo, ref["name"], urls)})
+    return out
 
 
 def fetch_my_prs():
     """All my open PRs on GitHub in one read-only GraphQL search."""
     try:
+        since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - MAIN_CI_DAYS * 86400))
         with _pr_sem:
-            r = run(["gh", "api", "graphql", "-f", f"query={MY_PRS_QUERY}"], timeout=40)
+            r = run(["gh", "api", "graphql", "-f", f"query={MY_PRS_QUERY % since}"], timeout=40)
         if r.returncode != 0:
             raise RuntimeError((r.stderr or r.stdout).strip()[:200])
-        nodes = (((json.loads(r.stdout).get("data") or {}).get("search") or {}).get("nodes")) or []
+        data = json.loads(r.stdout).get("data") or {}
+        nodes = (data.get("search") or {}).get("nodes") or []
+        merged = (data.get("merged") or {}).get("nodes") or []
         out = []
         for p in nodes:
             if not p.get("number"):
                 continue
             roll = ((((p.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}).get("statusCheckRollup") or {})
-            st = (roll.get("state") or "").upper()
             failed = []
             for c in ((roll.get("contexts") or {}).get("nodes") or []):
                 if c.get("__typename") == "StatusContext" and (c.get("state") or "").upper() in ("FAILURE", "ERROR"):
@@ -1041,7 +1090,7 @@ def fetch_my_prs():
             out.append({"number": p["number"], "url": p["url"], "title": p.get("title", ""),
                         "repo": (p.get("repository") or {}).get("nameWithOwner", ""), "branch": p.get("headRefName", ""),
                         "draft": bool(p.get("isDraft")), "review": p.get("reviewDecision") or "",
-                        "ci": "fail" if st in ("FAILURE", "ERROR") else "pending" if st in ("PENDING", "EXPECTED") else "ok" if st == "SUCCESS" else None,
+                        "ci": ci_state(roll),
                         "updated": p.get("updatedAt", ""), "created": p.get("createdAt", ""),
                         "failed": [f for f in failed if f["url"].startswith("https://")][:10],
                         "base": p.get("baseRefName", ""), "mergeable": p.get("mergeable") or "",
@@ -1051,6 +1100,14 @@ def fetch_my_prs():
                                       for n in ((p.get("reviewRequests") or {}).get("nodes") or [])]})
         with _pr_lock:
             _my_prs.update(at=time.time(), list=out, error="")
+        repos = sorted({n for p in nodes + merged if (n := (p.get("repository") or {}).get("nameWithOwner"))}, key=str.lower)
+        try:
+            with _pr_sem:
+                main_ci = fetch_main_ci(repos)
+            with _pr_lock:
+                _my_prs["main_ci"] = main_ci
+        except Exception as e:  # keep the last known states; the PR list is still good
+            print(f"main-branch CI: {e}", file=sys.stderr)
     except Exception as e:
         with _pr_lock:
             _my_prs.update(at=time.time(), error=str(e))
@@ -1072,7 +1129,8 @@ def my_prs(force=False):
     with _pr_lock:
         if _my_prs["error"] and not _my_prs["list"]:
             raise ApiError(502, "github", f"GitHub search failed: {_my_prs['error']}")
-        return {"prs": list(_my_prs["list"]), "fetched_at": _my_prs["at"], "error": _my_prs["error"]}
+        return {"prs": list(_my_prs["list"]), "fetched_at": _my_prs["at"], "error": _my_prs["error"],
+                "main_ci": list(_my_prs["main_ci"])}
 
 
 def act_pr_ready(body):

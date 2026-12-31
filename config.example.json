@@ -29,6 +29,19 @@
     "url": "https://your-org.pagerduty.com",
     "pagerduty_user_id": "PXXXXXX"
   },
+  "calendar": {
+    "enabled": false,
+    "calendars": [],
+    "days": 7,
+    "source": "ical",
+    "file": "~/.config/session-manager/calendar.json",
+    "refresh": {
+      "from": 8,
+      "to": 19,
+      "minute": 50,
+      "weekdays": [0, 1, 2, 3, 4]
+    }
+  },
   "auto_compact": {
     "every_hours": 5
   },

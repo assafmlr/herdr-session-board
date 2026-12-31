@@ -30,16 +30,17 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, tzinfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "scripts")
 ORCH = os.path.join(SCRIPTS, "orch.py")
 sys.path.insert(0, SCRIPTS)
+import ics  # noqa: E402
 import orch  # noqa: E402  reuse input_draft / question_snippet / NAME_RE
-from smconfig import CONFIG, expand  # noqa: E402
+from smconfig import CONFIG, calendars, expand  # noqa: E402
 
 # (dot, key, /color) in display order.
 GROUPS = [
@@ -1360,6 +1361,105 @@ def oncall():
         return {"shifts": []}
 
 
+# ---------------------------------------------------------------- Calendar: my next days (read-only)
+# Google's "Secret address in iCal format". Whoever has it can read the whole calendar, so it's only in the
+# login Keychain: never in the config, an error message, or anything sent to the page.
+class LocalZone(tzinfo):
+    """This Mac's time zone, whatever it is on each date (summer time included)."""
+    def utcoffset(self, dt):
+        return dt.replace(tzinfo=None).astimezone().utcoffset() if dt else None
+
+    def dst(self, dt):
+        return None
+
+    def tzname(self, dt):
+        return "local"
+
+
+LOCAL_TZ = LocalZone()
+CAL_KEYCHAIN = "herdr-session-board-calendar"
+CAL_ON = bool(CONFIG["calendar"]["enabled"])
+CAL_DAYS = max(1, min(31, int(CONFIG["calendar"]["days"])))
+CAL_FILE = expand(CONFIG["calendar"]["file"]) if CONFIG["calendar"]["source"] == "file" else ""
+CAL_STALE = 24 * 3600  # a file older than this gets a warning
+CAL_TTL = 300  # seconds between reads
+CAL_RETRY = 60  # and after a failed one
+CAL_URL_RE = re.compile(r"https://calendar\.google\.com/calendar/ical/([^/\s]+)/private-[^/\s]+/basic\.ics")
+_cal = {"at": 0.0, "tried": 0.0, "feeds": [], "error": "", "code": "", "day": None, "events": [], "skipped": 0}
+_cal_lock = threading.Lock()
+
+
+def calendar_feed(account):
+    """(one calendar as iCal text, its address). account: whose address in the Keychain. Raises ApiError."""
+    import urllib.error, urllib.request
+    r = run(["security", "find-generic-password", "-s", CAL_KEYCHAIN, "-a", account, "-w"])
+    if r.returncode != 0:
+        raise ApiError(502, "calendar_setup", "No calendar address in the Keychain yet.")
+    url = r.stdout.strip()
+    m = CAL_URL_RE.fullmatch(url)
+    if not m:
+        raise ApiError(502, "calendar_setup", "What's in the Keychain isn't a Google Calendar secret iCal address.")
+    try:
+        with urllib.request.urlopen(url, timeout=30) as resp:
+            feed = resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            raise ApiError(502, "calendar_setup", f"Google refused the address ({e.code}): it was reset, or your organization turned secret addresses off.")
+        raise ApiError(502, "calendar", f"Google Calendar answered with an error ({e.code}).")
+    except Exception as e:  # the reason only: str(e) could hold the address
+        raise ApiError(502, "calendar", f"Can't reach Google Calendar ({type(getattr(e, 'reason', e)).__name__}).")
+    if not feed.lstrip().startswith("BEGIN:VCALENDAR"):
+        raise ApiError(502, "calendar", "Google sent something that isn't a calendar.")
+    return feed, unquote(m[1])
+
+
+def calendar_file():
+    """my_calendar from the file Claude writes (scripts/calfile.py), for when there is no secret address."""
+    out = {"events": [], "days": CAL_DAYS, "fetched_at": None, "skipped": 0, "error": "", "code": "", "source": "file"}
+    try:
+        with open(CAL_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        lo, hi = today.timestamp(), (today + timedelta(days=CAL_DAYS + 1)).timestamp()
+        out["events"] = [e for e in d["events"] if e["start"] < hi and (e["end"] > lo or e["start"] == e["end"] >= lo)]
+        out["fetched_at"] = d["fetched_at"]
+        if time.time() - d["fetched_at"] > CAL_STALE or d["until"] < hi:
+            out.update(code="calendar_stale", error="This copy of your calendar is old: ask Claude to refresh the board's calendar.")
+    except FileNotFoundError:
+        out.update(code="calendar_file", error="No copy of your calendar yet: ask Claude to refresh the board's calendar.")
+    except (OSError, ValueError, KeyError, TypeError):
+        out.update(events=[], fetched_at=None, code="calendar_file", error="The copy of your calendar can't be read: ask Claude to refresh the board's calendar.")
+    return out
+
+
+def my_calendar(force=False):
+    """The events from today's midnight on, for CAL_DAYS days after today. After a failed read: the last good list, plus the error."""
+    if not CAL_ON:
+        raise ApiError(404, "calendar_off", "The calendar isn't set up: set calendar.enabled in the config.")
+    if CAL_FILE:
+        return calendar_file()
+    with _cal_lock:
+        now = time.time()
+        if force or now - _cal["at"] > CAL_TTL and now - _cal["tried"] > CAL_RETRY:
+            _cal["tried"] = now
+            try:
+                feeds = []
+                for c in calendars(CONFIG):
+                    name = c["name"]
+                    feeds.append((c, *calendar_feed("ical" if c["id"] == "primary" else c["id"])))
+                _cal.update(feeds=feeds, at=now, error="", code="", day=None)
+            except ApiError as e:
+                _cal.update(error=f"{name}: {e.message}", code=e.code)
+        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        if _cal["feeds"] and _cal["day"] != today:
+            hi = (today + timedelta(days=CAL_DAYS + 1)).timestamp()
+            read = [(c, *ics.events_between(feed, today.timestamp(), hi, LOCAL_TZ, me)) for c, feed, me in _cal["feeds"]]
+            _cal["events"], _cal["skipped"] = ics.merge([(c, events) for c, events, _ in read]), sum(n for *_, n in read)
+            _cal["day"] = today
+        return {"events": _cal["events"], "days": CAL_DAYS, "fetched_at": _cal["at"] or None, "skipped": _cal["skipped"],
+                "error": _cal["error"], "code": _cal["code"]}
+
+
 # ---------------------------------------------------------------- Jira: my open tickets (read-only)
 # Two logins, picked by jira.auth in the config; both live in the login Keychain, never in the config:
 #   acli       acli's OAuth token; it lasts ~1h and any acli command refreshes it.
@@ -1741,13 +1841,15 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_api(lambda: jira_transitions((q.get("key") or [""])[0]))
         elif u.path == "/api/oncall":
             self.handle_api(oncall)
+        elif u.path == "/api/calendar":
+            self.handle_api(lambda: my_calendar((q.get("force") or [""])[0] == "1"))
         elif u.path == "/api/meta":
             self.handle_api(lambda: {"groups": [{"dot": d, "key": k, "color": c} for d, k, c in GROUPS],
                                      "default_cwd": DEFAULT_CWD, "manager_pane": CFG["manager_pane"],
                                      "terminal": bool(TTYD), "title": CONFIG["ui"]["title"],
                                      "manager_label": CONFIG["ui"].get("manager_label", ""),
                                      "jira": JIRA_ON, "jira_site": JIRA_SITE, "ticket_prefixes": TICKET_PREFIXES,
-                                     "oncall_url": CONFIG["oncall"]["url"]})
+                                     "calendar": CAL_ON, "oncall_url": CONFIG["oncall"]["url"]})
         else:
             self.send(404, {"error": "not found"})
 

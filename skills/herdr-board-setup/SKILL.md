@@ -64,7 +64,7 @@ If this session runs inside Herdr and should be the manager, read its pane and w
 
 Save with one `$SET '<json>'` call per step.
 
-### 3. Integrations (ask which ones: GitHub, Jira, on-call, none)
+### 3. Integrations (ask which ones: GitHub, Jira, calendar, on-call, none)
 
 **GitHub** (PRs on session rows and the GitHub view; read-only except "Mark ready"):
 
@@ -112,6 +112,36 @@ Nothing goes in the config for GitHub.
 tickets) and whether to keep the default `jira.jql`. The sprint field is usually `customfield_10020`; to confirm,
 open `/#jira` after the install and check sprints appear.
 
+**Calendar** (Calendar view and next-meeting chip; read-only, Google Calendar). Optional and off by default: without
+it there is no tab, chip or job. Ask how to connect it, with these options:
+
+- **No calendar** → save `{"calendar": {"enabled": false}}` and skip the rest.
+- **Secret address**: read live every 5 minutes, no Claude involved. Some organizations turn it off.
+- **Copy made by Claude**: works without the secret address. A launchd job makes the copy hourly with a small `claude -p` run,
+  so changes can take an hour to show and it uses a little of their Claude usage: say so.
+
+*Which calendars.* Needs the claude.ai Google Calendar connector; not signed in → ask the user to run `/mcp`. Call its
+`list_calendars` and ask with **AskUserQuestion**, `multiSelect: true`: their main calendar first (recommended), then
+the ones they're most likely to want (named ones they own, then shared team ones). It takes 4 options at most, so list the
+other names in the message; they can type any of them under "Other". Save the picks in order, theirs first, because
+only the first one's meetings reach the chip and the count:
+`{"calendar": {"calendars": [{"id": "primary", "name": "Me"}, {"id": "<id>", "name": "Team"}]}}`. Without the connector
+(secret address only), ask for the calendars' names; each id is on its settings page under "Integrate calendar" → "Calendar ID".
+
+*Secret address*, for each picked calendar:
+
+1. Ask the user to open Google Calendar on the web → Settings → that calendar → Integrate calendar. No
+   "Secret address in iCal format" there → use the copy instead. "Public address" is not the same thing; never suggest
+   making a calendar public.
+2. Have them paste this command first without running it, then copy the address with its copy button, then press Enter
+   (copying the command last would replace the address). `ACCOUNT` is `ical` for `primary`, else the calendar's id. Never run it
+   for them, never read the clipboard, and never ask them to paste the address: whoever has it can read the whole calendar.
+   `! u="$(pbpaste)"; case "$u" in https://calendar.google.com/calendar/ical/*/private-*/basic.ics) security add-generic-password -U -s herdr-session-board-calendar -a ACCOUNT -w "$u" && pbcopy </dev/null && echo Saved;; *) echo "Not the secret address, nothing saved";; esac`
+3. Save `{"calendar": {"enabled": true, "source": "ical"}}`.
+
+*Copy made by Claude:* ask for the hours and days (`calendar.refresh`), save `{"calendar": {"enabled": true, "source": "file"}}`,
+and include the `calendar` job in step 4. Its first run starts at once; check `~/Library/Logs/<calendar label>.log`.
+
 **On-call** (header chip; the server never calls PagerDuty, Claude refreshes a local file):
 
 1. Needs a PagerDuty MCP server in Claude Code. If none is connected, say so and skip; don't ask for an API key.
@@ -150,6 +180,10 @@ check (`/#github`, `/#jira`, the on-call chip). In a Herdr pane, "orchestrate my
 
 ## Changing or removing things later
 
+- **Calendar:** pick other calendars, or switch between the secret address and the copy, by asking step 3's calendar questions again.
+  To turn it off, save `{"calendar": {"enabled": false}}`, restart the page's server, and remove the job if there is one:
+  `launchctl bootout gui/$(id -u)/<calendar label>; rm ~/Library/LaunchAgents/<calendar label>.plist` (not
+  `install.py --uninstall`, which also removes the skills).
 - **After a plugin update** (`/plugin update herdr-session-board`, or an automatic update): run
   `python3 $REPO/tools/install.py --jobs <installed jobs>` again from the new plugin folder, so the jobs run the new
   code, then restart Claude Code to load the new skills.

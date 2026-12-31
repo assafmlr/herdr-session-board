@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install the session manager for the current user (macOS).
 
-  install.py [--jobs ui,auto-compact,snapshot] [--out DIR] [--no-load] [--plugin | --checkout] [--uninstall]
+  install.py [--jobs ui,auto-compact,snapshot,calendar] [--out DIR] [--no-load] [--plugin | --checkout] [--uninstall]
 
 1. Creates ~/.config/session-manager/config.json from config.example.json if it is missing.
 2. Makes the skills available to Claude Code:
@@ -14,6 +14,7 @@
 3. Renders launchd/*.plist.in with the labels, python and schedule from the config into
    ~/Library/LaunchAgents (or --out DIR, which only renders: nothing is copied, linked or loaded),
    then (re)loads each job with launchctl unless --no-load.
+The calendar job (hourly copy of the calendar) is only in the default set when calendar.source is "file".
 --uninstall unloads and removes the jobs, the skill links and the runtime copy; the config and data folder stay.
 """
 import argparse
@@ -33,7 +34,7 @@ SKILLS = ["herdr-orchestrator", "herdr-board-setup"]
 RUNTIME = os.path.join(HOME, ".local", "share", "herdr-session-board")
 MARKER = ".herdr-session-board-runtime"  # only a folder holding this file is ever replaced or deleted
 RUNTIME_PARTS = ["tools", "scripts", "skills/herdr-orchestrator", "config.example.json", "LICENSE"]
-JOBS = {"ui": "ui", "auto-compact": "auto_compact", "snapshot": "snapshot"}  # template -> labels key
+JOBS = {"ui": "ui", "auto-compact": "auto_compact", "snapshot": "snapshot", "calendar": "calendar"}  # template -> labels key
 DOMAIN = f"gui/{os.getuid()}"
 
 
@@ -52,6 +53,16 @@ def calendar(sched):
     return "  <array>\n" + "\n".join(one(d) for d in days) + "\n  </array>"
 
 
+def hourly(r):
+    one = "    <dict><key>Weekday</key><integer>{}</integer><key>Hour</key><integer>{}</integer><key>Minute</key><integer>{}</integer></dict>"
+    return "  <array>\n" + "\n".join(one.format(int(d), h, int(r["minute"])) for d in r["weekdays"] for h in range(int(r["from"]), int(r["to"]) + 1)) + "\n  </array>"
+
+
+def default_jobs():
+    c = smconfig.load()["calendar"]
+    return [j for j in JOBS if j != "calendar" or c["enabled"] and c["source"] == "file"]
+
+
 def render(job, cfg, root):
     with open(os.path.join(REPO, "launchd", f"{job}.plist.in")) as f:
         s = f.read()
@@ -59,7 +70,8 @@ def render(job, cfg, root):
     path = ":".join(dict.fromkeys([os.path.dirname(shutil.which(cfg["herdr_bin"]) or "") or f"{HOME}/.local/bin",
                                    "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]))
     for k, v in {"__LABEL__": cfg["launchd"]["labels"][JOBS[job]], "__PYTHON__": python, "__REPO__": root,
-                 "__HOME__": HOME, "__PATH__": path, "__CALENDAR__": calendar(cfg["snapshot"]["schedule"])}.items():
+                 "__HOME__": HOME, "__PATH__": path, "__CALENDAR__": calendar(cfg["snapshot"]["schedule"]),
+                 "__HOURLY__": hourly(cfg["calendar"]["refresh"])}.items():
         s = s.replace(k, v)
     return s
 
@@ -126,7 +138,7 @@ def unlink_skills():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--jobs", default=",".join(JOBS))
+    p.add_argument("--jobs")
     p.add_argument("--out")
     p.add_argument("--no-load", action="store_true")
     p.add_argument("--uninstall", action="store_true")
@@ -134,7 +146,7 @@ def main():
     mode.add_argument("--plugin", action="store_true", help="install as the Claude Code plugin")
     mode.add_argument("--checkout", action="store_true", help="install from this git checkout")
     a = p.parse_args()
-    jobs = [j.strip() for j in a.jobs.split(",") if j.strip()]
+    jobs = [j.strip() for j in a.jobs.split(",") if j.strip()] if a.jobs else list(JOBS) if a.uninstall else default_jobs()
     bad = [j for j in jobs if j not in JOBS]
     if bad:
         sys.exit(f"unknown job(s): {', '.join(bad)} (choose from {', '.join(JOBS)})")

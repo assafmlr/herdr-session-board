@@ -317,8 +317,8 @@ header h1, header button, .vtab { white-space: nowrap; }
 .vtab.on { background: #2b4a8b; color: var(--text); }
 .vn { opacity: .75; }
 /* ---- My Jira / GitHub views: centred page of section cards ---- */
-#jiraMain, #ghMain { display: block; height: calc(100% - 53px); overflow: auto; padding: 22px 24px 48px; }
-#jiraMain[hidden], #main[hidden], #ghMain[hidden] { display: none; }
+#jiraMain, #ghMain, #calMain { display: block; height: calc(100% - 53px); overflow: auto; padding: 22px 24px 48px; }
+#jiraMain[hidden], #main[hidden], #ghMain[hidden], #calMain[hidden] { display: none; }
 .lv { max-width: 1120px; margin: 0 auto; }
 .lv-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
 .lv-head h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: .1px; }
@@ -384,6 +384,14 @@ select.jstat { font-size: 12px; padding: 3px 8px; border-radius: 7px; max-width:
 #boardList button.on { color: var(--accent); font-weight: 600; }
 #boardList .note { font-weight: 400; font-size: 12px; }
 #boardList div.note { padding: 8px 10px; }
+/* Calendar */
+.crow { grid-template-columns: 104px minmax(0, 1fr) auto; }
+.crow .tm { font-variant-numeric: tabular-nums; font-size: 13px; line-height: 21px; color: var(--muted); white-space: nowrap; }
+.crow.now { background: rgba(240,82,82,.07); } .crow.now .tm { color: var(--text); font-weight: 600; }
+.crow.declined .ttl { text-decoration: line-through; }
+.cnone { padding: 12px 16px; color: var(--muted); }
+.csetup { padding: 4px 20px 12px; } .csetup li { margin: 8px 0; } .csetup code { font-size: 12px; overflow-wrap: anywhere; }
+#calChip { cursor: pointer; text-align: left; }
 /* GitHub-specific */
 .ciico { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; text-decoration: none; }
 .ciico.ok { color: #34d399; background: rgba(16,185,129,.14); }
@@ -423,9 +431,11 @@ main.with-detail .row { padding: 8px 10px; }
     <button class="vtab on" id="vSessions" role="tab">Sessions</button>
     <button class="vtab" id="vJira" role="tab">My Jira <span class="vn" id="jiraN"></span></button>
     <button class="vtab" id="vGh" role="tab">PRs &amp; CI <span class="vn" id="ghN"></span></button>
+    <button class="vtab" id="vCal" role="tab" hidden>Calendar <span class="vn" id="calN"></span></button>
   </div>
   <div class="counts" id="counts"></div>
   <div class="spacer"></div>
+  <button class="oncall" id="calChip" hidden></button>
   <a class="oncall" id="oncall" target="_blank" rel="noopener noreferrer" hidden></a>
   <button id="shellBtn" title="Show or hide the terminal on the right" hidden>&gt;_ Terminal</button>
   <button id="alertsBtn" title="Desktop notifications: a session needs you or finishes its turn, a PR's CI fails or it's ready to merge, a main branch starts failing">🔕 Alerts off</button>
@@ -506,6 +516,17 @@ main.with-detail .row { padding: 8px 10px; }
       <button id="ghRefresh" title="Fetch from GitHub now">↻ Refresh</button>
     </div>
     <div id="ghList"></div>
+  </div>
+</main>
+
+<main id="calMain" hidden>
+  <div class="lv">
+    <div class="lv-head">
+      <div><h2>Calendar</h2><div class="note" id="calNote">Your next days</div></div>
+      <span class="spacer"></span>
+      <button id="calRefresh" title="Read Google Calendar now">↻ Refresh</button>
+    </div>
+    <div id="calList"></div>
   </div>
 </main>
 
@@ -862,29 +883,119 @@ function renderOncall() {
     + (checked ? `\n\nChecked in PagerDuty ${checked.toLocaleDateString()}${stale ? " (may be out of date: ask Claude to refresh it)" : ""}` : "");
 }
 
+// ------------------------------------------------------------ Calendar view and next meeting (read-only)
+let CAL = null, calLoading = false;
+async function loadCal(force) {
+  if (calLoading || !(META && META.calendar)) return;
+  calLoading = true;
+  if (force || !CAL) $("calNote").textContent = "Reading Google Calendar…";
+  try { CAL = await api("/api/calendar" + (force ? "?force=1" : "")); }
+  catch (e) { CAL = { events: [], days: 7, ...CAL, error: e.message, code: "" }; }
+  finally { calLoading = false; }
+  renderCal();
+}
+const DAY = 86400000;
+const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const midnight = (ms, plus = 0) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + plus).getTime(); };
+function calWhen(ms, now) {
+  const min = Math.ceil((ms - now) / 60000);
+  if (min < 60) return `in ${min} min`;
+  if (ms < midnight(now, 1)) return "at " + hhmm(ms);
+  return (ms < midnight(now, 2) ? "tomorrow" : new Date(ms).toLocaleDateString([], { weekday: "short" })) + " " + hhmm(ms);
+}
+const calEvents = () => ((CAL && CAL.events) || []).map((e) => ({ ...e, s: e.start * 1000, e: e.end * 1000 }));
+// What counts as a meeting: it's in my own calendar (the first one picked), has a time, blocks my calendar, I didn't decline, and isn't a day-long block such as an on-call shift.
+const isMeeting = (e) => e.mine !== false && !e.all_day && !e.free && e.answer !== "declined" && e.e - e.s < DAY / 2;
+// The one going on now, unless the next starts within 10 minutes.
+function nextMeeting(events, now) {
+  const left = events.filter((e) => isMeeting(e) && e.e > now);
+  const next = left.find((e) => e.s > now), cur = left.filter((e) => e.s <= now).pop();
+  return next && (!cur || next.s - now <= 600000) ? next : cur;
+}
+function calRow(e, from, to, now, next) {
+  const on = !e.all_day && e.s <= now && e.e > now, soon = !on && e.s > now && e.s - now <= 600000;
+  const time = e.all_day || (e.s < from && e.e > to) ? "All day" : e.s < from ? "until " + hhmm(e.e) : e.e > to ? "from " + hhmm(e.s)
+    : e.e > e.s ? `${hhmm(e.s)}–${hhmm(e.e)}` : hhmm(e.s);
+  const chips = [on ? '<span class="lchip red">now</span>' : e === next ? `<span class="lchip ${soon ? "amber" : "blue"}">${esc(calWhen(e.s, now))}</span>` : "",
+    { declined: '<span class="lchip gray">declined</span>', tentative: '<span class="lchip gray">maybe</span>', "needs-action": '<span class="lchip amber">not answered</span>' }[e.answer] || "",
+    e.mine === false ? `<span class="lchip gray" title="From another calendar">${esc(e.cal)}</span>` : ""].join("");
+  const place = e.location && !/^https?:\/\//.test(e.location) ? `<div class="l2"><span>${esc(e.location)}</span></div>` : "";
+  const day = new Date(Math.max(e.s, from));
+  const url = e.url || `https://calendar.google.com/calendar/r/day/${day.getFullYear()}/${day.getMonth() + 1}/${day.getDate()}`;
+  return `<div class="lrow crow${on ? " now" : ""}${e.e <= now || e.answer === "declined" ? " dim" : ""}${e.answer === "declined" ? " declined" : ""}">
+    <div class="tm">${esc(time)}</div>
+    <div class="body"><div class="l1"><span class="ttl" title="${esc(e.title)}">${esc(e.title)}</span>${chips}</div>${place}</div>
+    <div class="acts">${e.call && e.e > now ? `<a class="btn${on || soon ? " go" : ""}" href="${esc(e.call)}" target="_blank" rel="noopener noreferrer">Join</a>` : ""}<a class="btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Open in Google Calendar">Open ↗</a></div>
+  </div>`;
+}
+const CAL_SETUP = `<div class="lcard"><div class="lcard-h"><span class="lt">Connect your calendar</span></div><ol class="csetup">
+  <li>In Google Calendar on the web: Settings → your calendar (under "Settings for my calendars") → <b>Integrate calendar</b>.</li>
+  <li>Copy <b>Secret address in iCal format</b>. Anyone with that address can read your calendar, so don't paste it anywhere else.</li>
+  <li>With it on the clipboard, run this in a terminal: <code>security add-generic-password -U -s herdr-session-board-calendar -a ical -w "$(pbpaste)" && pbcopy &lt;/dev/null</code></li>
+  <li>Click Refresh above.</li></ol></div>`;
+function renderCal() {
+  if (!CAL) return;
+  const now = Date.now(), events = calEvents(), next = nextMeeting(events, now);
+  const chip = $("calChip");
+  chip.hidden = !next;
+  if (next) {
+    const on = next.s <= now;
+    chip.className = "oncall" + (on ? " now" : next.s - now <= 600000 ? " soon" : "");
+    chip.textContent = `📅 ${on ? "Now" : calWhen(next.s, now).replace(/^./, (c) => c.toUpperCase())}: ${next.title}`;
+    chip.title = `${next.title}\n${fmtWhen(new Date(next.s))} – ${hhmm(next.e)}${next.location ? "\n" + next.location : ""}\n\nClick for your calendar`;
+  }
+  const today = midnight(now), left = events.filter((e) => isMeeting(e) && e.e > now && e.s < midnight(now, 1)).length;
+  $("calN").textContent = left || "";
+  const file = CAL.source === "file", read = (CAL.fetched_at || 0) * 1000;  // a file: changes since the copy don't show, so there's nothing to refresh here
+  const readAt = read < today ? fmtWhen(new Date(read)) : hhmm(read);
+  $("calRefresh").hidden = file;
+  $("calNote").className = "note" + (CAL.error ? " err" : "");
+  $("calNote").textContent = CAL.error ? CAL.error + (CAL.fetched_at ? ` Showing what was read at ${readAt}.` : "")
+    : `Today and the next ${CAL.days} days · ${file ? "copied by Claude" : "read"} at ${readAt}` + (CAL.skipped ? ` · ${CAL.skipped} events couldn't be read` : "");
+  if (!CAL.fetched_at) { $("calList").innerHTML = CAL.code === "calendar_setup" ? CAL_SETUP : ""; return; }
+  let out = "";
+  for (let i = 0; i <= CAL.days; i++) {
+    const from = midnight(today, i), to = midnight(today, i + 1);
+    const list = events.filter((e) => e.s < to && (e.e > from || (e.s === e.e && e.s >= from)));
+    if (i && !list.length) continue;  // only today shows when empty
+    const name = new Date(from).toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
+    out += `<div class="lcard" style="--gc:${i ? "var(--line)" : "var(--accent)"}"><div class="lcard-h"><span class="dot"></span><span class="lt">${esc(i === 0 ? "Today" : i === 1 ? "Tomorrow" : name)}</span>${i < 2 ? `<span class="sub">${esc(name)}</span>` : ""}<span class="cnt">${list.length}</span></div>
+      ${list.map((e) => calRow(e, from, to, now, next)).join("") || '<div class="cnone">Nothing on your calendar today.</div>'}</div>`;
+  }
+  $("calList").innerHTML = out;
+}
+$("vCal").onclick = $("calChip").onclick = () => showView("calendar");
+$("calRefresh").onclick = () => loadCal(true);
+// The server reads Google at most every 5 minutes; asking each minute also moves "in 12 min" on.
+setInterval(() => { renderCal(); loadCal(); }, 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderCal(); loadCal(); } });
+
 // ------------------------------------------------------------ My Jira view (open tickets assigned to me)
 let JIRA = null;
 const JTYPE = { Bug: "🐞", Epic: "⚡", Story: "📗", Task: "✅", "Sub-task": "↳", Subtask: "↳", Spike: "🔍" };
-// The address always names the tab you're on (#jira, #github, or #pane=<open session> / nothing for
+// The address always names the tab you're on (#jira, #github, #calendar, or #pane=<open session> / nothing for
 // Sessions), so a reload comes back to the same tab and the same open session.
 function syncHash() {
   const v = localStorage.getItem("view");
-  const h = v === "jira" ? "#jira" : v === "github" ? "#github" : selected ? "#pane=" + encodeURIComponent(selected) : "";
+  const h = v === "jira" ? "#jira" : v === "github" ? "#github" : v === "calendar" ? "#calendar" : selected ? "#pane=" + encodeURIComponent(selected) : "";
   if (location.hash !== h) history.replaceState(null, "", location.pathname + h);
 }
 function showView(v) {
-  if (!["sessions", "jira", "github"].includes(v) || (v === "jira" && !(META && META.jira))) v = "sessions";
+  if (!["sessions", "jira", "github", "calendar"].includes(v) || (v === "jira" && !(META && META.jira)) || (v === "calendar" && !(META && META.calendar))) v = "sessions";
   $("main").hidden = v !== "sessions";
   $("jiraMain").hidden = v !== "jira";
   $("ghMain").hidden = v !== "github";
+  $("calMain").hidden = v !== "calendar";
   $("vSessions").classList.toggle("on", v === "sessions");
   $("vJira").classList.toggle("on", v === "jira");
   $("vGh").classList.toggle("on", v === "github");
+  $("vCal").classList.toggle("on", v === "calendar");
   localStorage.setItem("view", v);
   syncHash();
   if (v === "sessions") openDefaultPanel();
   if (v === "jira") loadJira();
   if (v === "github") loadPrs();
+  if (v === "calendar") loadCal();
 }
 $("vSessions").onclick = () => showView("sessions");
 $("vJira").onclick = () => showView("jira");
@@ -2046,13 +2157,15 @@ $("newForm").addEventListener("submit", async (ev) => {
     $("askText").placeholder = `Ask ${META.manager_label}…`;
   }
   $("vJira").hidden = !META.jira;
+  $("vCal").hidden = !META.calendar;
   renderAlertsBtn();
   if (META.terminal) { $("shellBtn").hidden = false; renderShell(); }
-  const hv = { "#jira": "jira", "#github": "github" }[location.hash];
+  const hv = { "#jira": "jira", "#github": "github", "#calendar": "calendar" }[location.hash];
   if (hv) showView(hv);
-  else if (["jira", "github"].includes(localStorage.getItem("view")) && !location.hash.startsWith("#pane=")) showView(localStorage.getItem("view"));
+  else if (["jira", "github", "calendar"].includes(localStorage.getItem("view")) && !location.hash.startsWith("#pane=")) showView(localStorage.getItem("view"));
   else loadJira(true);
   if (localStorage.getItem("view") !== "github") loadPrs();
+  loadCal();
   loadOncall();
   setInterval(loadOncall, 10 * 60 * 1000);
   setInterval(renderOncall, 60 * 1000);

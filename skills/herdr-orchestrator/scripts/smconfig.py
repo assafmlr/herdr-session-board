@@ -25,6 +25,14 @@ DEFAULTS = {
         "ticket_prefixes": [],
     },
     "oncall": {"file": "~/.config/session-manager/oncall.json", "url": "", "pagerduty_user_id": ""},
+    "calendar": {
+        "enabled": False,
+        "calendars": [],  # [{"id": "team@group.calendar.google.com", "name": "Team"}, …]; the first is mine. Empty: my main one
+        "days": 7,
+        "source": "ical",  # "ical" (Google's secret iCal address, in the Keychain) or "file" (written by Claude, scripts/calfile.py)
+        "file": "~/.config/session-manager/calendar.json",
+        "refresh": {"from": 8, "to": 19, "minute": 50, "weekdays": [0, 1, 2, 3, 4]},  # the job that rewrites the file, hourly; 0: Sunday
+    },
     "auto_compact": {"every_hours": 5},
     "launchd": {
         "python": "",
@@ -32,6 +40,7 @@ DEFAULTS = {
             "ui": "local.session-manager.ui",
             "auto_compact": "local.session-manager.auto-compact",
             "snapshot": "local.session-manager.snapshot",
+            "calendar": "local.session-manager.calendar",
         },
     },
     "snapshot": {
@@ -66,6 +75,11 @@ def load():
     except (OSError, ValueError) as e:
         print(f"session-manager: ignoring unreadable config {path()}: {e}", file=sys.stderr)
     return cfg
+
+
+def calendars(cfg):
+    """The calendars to show, mine first."""
+    return [{"id": c["id"], "name": c.get("name") or c["id"]} for c in cfg["calendar"]["calendars"]] or [{"id": "primary", "name": "My calendar"}]
 
 
 def expand(p):

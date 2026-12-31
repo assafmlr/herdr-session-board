@@ -43,7 +43,7 @@ GROUPS = [
     {"key": "implementation", "dot": "🟢", "sessions": []},
 ]
 DATA = {
-    "/api/meta": {"groups": [{"key": g["key"], "dot": g["dot"]} for g in GROUPS], "ticket_prefixes": ["ab"], "jira": True, "terminal": False,
+    "/api/meta": {"groups": [{"key": g["key"], "dot": g["dot"]} for g in GROUPS], "ticket_prefixes": ["ab"], "jira": True, "calendar": True, "terminal": False,
                   "manager_label": "Boss", "default_cwd": "/default", "title": "Board", "jira_site": "https://example.com"},
     "/api/jira": {"issues": [ticket("AB-1", "In Progress", "indeterminate", SPRINT), ticket("AB-7")], "fetched_at": time.time()},
     "/api/jira/keys": {"tickets": {f"AB-{n}": {"key": f"AB-{n}", "status": "Done", "cat": "done", "url": "#"} for n in (2, 3, 5)}},
@@ -52,6 +52,21 @@ DATA = {
                  "main_ci": [{"repo": "acme/shop", "branch": "main", "ci": "ok", "url": "#"}], "fetched_at": time.time(),
                  "reviews": [review(20, "ann", me=True), review(21, "bob")], "reviews_total": 9},
 }
+
+
+def calendar():
+    """Today: a declined and an all-day event, one going on now, one in 40 minutes. Next: a week-long shift from tomorrow."""
+    now = time.time()
+    midnight = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
+
+    def ev(title, start, end, **more):
+        return {"title": title, "start": start, "end": end, "all_day": False, "location": "", "call": "", "url": "", "answer": "", "free": False, **more}
+    return {"days": 7, "fetched_at": now, "skipped": 0, "error": "", "code": "", "events": [
+        ev("Holiday", midnight, midnight + 86400, all_day=True, free=True),
+        ev("Sync <b>", now - 600, now + 1200, location="Room 1", call="https://meet.google.com/abc", url="https://calendar.google.com/calendar/event?eid=x"),
+        ev("Skipped", now + 300, now + 900, answer="declined"),
+        ev("Review", now + 2400, now + 4200, answer="needs-action"),
+        ev("On-call", midnight + 86400 * 2 + 54000, midnight + 86400 * 9)]}
 
 
 def make_server(port=0, extra=""):
@@ -80,6 +95,8 @@ def make_server(port=0, extra=""):
                 n = parse_qs(u.query)["id"][0]
                 return self.out({"id": int(n), "name": {"5": "Five", "7": "Seven"}[n], "mine": ["AB-1"], "unassigned_total": 50,
                                  "unassigned": [ticket("AB-8", sprint=SPRINT), ticket("AB-9")]})
+            if u.path == "/api/calendar":
+                return self.out(calendar())
             self.out(DATA.get(u.path, {}))
 
         def do_POST(self):
